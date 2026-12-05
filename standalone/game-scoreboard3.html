@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Game Scoreboard</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --card: #26334a;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --win: #16a34a;
+    --win-bg: #14532d;
+    --lose: #dc2626;
+    --lose-bg: #7f1d1d;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+    min-height: 100vh;
+  }
+  .screen { display: none; padding: 16px; max-width: 720px; margin: 0 auto; padding-bottom: 90px; }
+  .screen.active { display: block; }
+  h1 { font-size: 1.5rem; margin: 8px 0 16px; text-align: center; }
+  h2 { font-size: 1.1rem; margin: 16px 0 8px; color: var(--muted); }
+  .card {
+    background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.3);
+  }
+  .btn {
+    display: block; width: 100%; padding: 14px; margin: 10px 0; border: none; border-radius: 12px;
+    background: var(--panel); color: var(--text); font-size: 1.05rem; font-weight: 600;
+    cursor: pointer; text-align: center;
+  }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); color: #06283d; }
+  .btn.small { width: auto; display: inline-block; padding: 8px 14px; font-size: .9rem; margin: 4px 4px 4px 0; }
+  .btn.danger { color: #fca5a5; }
+  .subtitle { color: var(--muted); font-size: .85rem; margin: 2px 0 8px; }
+  .backbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .backbar .btn { width: auto; margin: 0; padding: 8px 14px; font-size: .9rem; }
+  .backbar h1 { margin: 0; flex: 1; text-align: left; font-size: 1.2rem; }
+
+  .players-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .players-grid input {
+    width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font-size: 1rem;
+  }
+  .stepper { display: flex; align-items: center; gap: 14px; justify-content: center; }
+  .stepper button {
+    width: 48px; height: 48px; border-radius: 12px; border: none; background: var(--accent);
+    color: #06283d; font-size: 1.4rem; font-weight: 700; cursor: pointer;
+  }
+  .stepper span { font-size: 1.6rem; font-weight: 700; min-width: 60px; text-align: center; }
+
+  .saved-item { display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .saved-item:last-child { border-bottom: none; }
+  .saved-item .info { flex: 1; }
+  .saved-item .name { font-weight: 600; }
+  .saved-item .meta { color: var(--muted); font-size: .8rem; }
+  .saved-item .del { background: none; border: none; color: #f87171; font-size: 1.2rem; cursor: pointer; padding: 6px; }
+
+  .tablewrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
+  table { border-collapse: collapse; width: 100%; min-width: 100%; }
+  th, td {
+    border: 1px solid var(--border); padding: 0; text-align: center;
+    min-width: 56px; height: 46px; font-size: .95rem;
+  }
+  th { background: var(--panel); padding: 8px 4px; font-size: .85rem; position: sticky; top: 0; }
+  th.rnd, td.rnd { min-width: 36px; color: var(--muted); font-size: .8rem; background: var(--panel); }
+  td.score { cursor: pointer; user-select: none; font-weight: 700; }
+  td.score.win { background: var(--win-bg); color: #4ade80; }
+  td.score.lose { background: var(--lose-bg); color: #fca5a5; }
+  td.rs { min-width: 64px; background: var(--panel); }
+  td.rs input {
+    width: 100%; height: 100%; border: none; background: transparent; color: var(--text);
+    text-align: center; font-size: 1rem; font-weight: 600; padding: 8px 2px;
+    -moz-appearance: textfield;
+  }
+  td.rs input::-webkit-inner-spin-button { display: none; }
+  td.rs input:focus { outline: 2px solid var(--accent); }
+  td.mg input {
+    width: 100%; height: 100%; border: none; background: transparent; color: var(--text);
+    text-align: center; font-size: 1rem; font-weight: 700; padding: 8px 2px;
+  }
+  td.mg.win { background: var(--win-bg); }
+  td.mg.lose { background: var(--lose-bg); }
+  td.mg input:focus { outline: 2px solid var(--accent); }
+  td.mg input::placeholder { color: var(--muted); }
+  tr.total td { background: var(--panel); font-weight: 800; height: 52px; position: sticky; bottom: 0; }
+  tr.total td.rnd { font-size: .75rem; }
+  .legend { display: flex; gap: 14px; margin: 10px 2px; font-size: .8rem; color: var(--muted); flex-wrap: wrap; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+  .dot.w { background: var(--win-bg); border: 1px solid var(--win); }
+  .dot.l { background: var(--lose-bg); border: 1px solid var(--lose); }
+  .footbar {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px;
+    background: var(--bg); border-top: 1px solid var(--border);
+    display: flex; gap: 10px; max-width: 720px; margin: 0 auto;
+  }
+  .footbar .btn { margin: 0; flex: 1; }
+  .hint { color: var(--muted); font-size: .8rem; margin: 8px 2px; }
+  .empty { color: var(--muted); text-align: center; padding: 20px; }
+  .savedtime { color: var(--muted); font-size: .75rem; text-align: center; margin-top: 6px; }
+  #modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50;
+    align-items: center; justify-content: center; padding: 24px;
+  }
+  #modal-backdrop.open { display: flex; }
+  #modal {
+    background: var(--card); border-radius: 14px; padding: 20px; max-width: 340px; width: 100%;
+    box-shadow: 0 8px 30px rgba(0,0,0,.5); text-align: center;
+  }
+  #modal p { margin: 0 0 16px; font-size: 1rem; }
+  #modal .btn { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+
+<!-- ============ START MENU ============ -->
+<div id="screen-menu" class="screen active">
+  <h1>🎯 Scoreboard</h1>
+  <h2>New Game</h2>
+  <div class="card" style="padding:8px 16px;">
+    <button class="btn" data-game="doppelkopf">Doppelkopf <span class="subtitle" style="display:inline">4 players</span></button>
+    <button class="btn" data-game="skat">Skat <span class="subtitle" style="display:inline">3 players</span></button>
+    <button class="btn" data-game="minigolf">Minigolf <span class="subtitle" style="display:inline">free player count</span></button>
+  </div>
+  <h2>Continue Game</h2>
+  <div class="card" id="saved-list" style="padding:4px 16px;"><div class="empty">No saved games</div></div>
+</div>
+
+<!-- ============ PLAYER SETUP ============ -->
+<div id="screen-setup" class="screen">
+  <div class="backbar">
+    <button class="btn" id="setup-back">‹ Back</button>
+    <h1 id="setup-title">Players</h1>
+  </div>
+  <div class="card" id="count-card">
+    <div class="subtitle" style="text-align:center">Number of players</div>
+    <div class="stepper">
+      <button id="pc-minus">−</button>
+      <span id="pc-value">4</span>
+      <button id="pc-plus">+</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="subtitle">Player names</div>
+    <div class="players-grid" id="name-inputs"></div>
+  </div>
+  <button class="btn primary" id="setup-start">Start Game</button>
+</div>
+
+<!-- ============ SCOREBOARD ============ -->
+<div id="screen-board" class="screen">
+  <div class="backbar">
+    <button class="btn" id="board-menu">‹ Menu</button>
+    <h1 id="board-title">Scoreboard</h1>
+  </div>
+  <div class="tablewrap">
+    <table id="board-table"></table>
+  </div>
+  <div class="legend">
+    <span><span class="dot w"></span>Winner</span>
+    <span><span class="dot l"></span>Loser</span>
+    <span id="legend-tap">Tap a cell to cycle: neutral → winner → loser</span>
+  </div>
+  <div class="hint" id="board-hint"></div>
+  <div class="savedtime" id="save-info"></div>
+  <div class="footbar">
+    <button class="btn" id="btn-add-row">+ Round</button>
+  </div>
+</div>
+
+<!-- ============ CONFIRM DIALOG ============ -->
+<div id="modal-backdrop">
+  <div id="modal">
+    <p id="modal-text"></p>
+    <button class="btn primary" id="modal-ok">Edit round</button>
+    <button class="btn" id="modal-cancel">Cancel</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ================= Storage (localStorage, with in-memory fallback) ================= */
+var storage = (function () {
+  var mem = {};
+  var ok = false;
+  try {
+    var t = '__sb_test__';
+    window.localStorage.setItem(t, '1');
+    window.localStorage.removeItem(t);
+    ok = true;
+  } catch (e) { ok = false; }
+  return {
+    get: function (k) {
+      if (ok) { try { return window.localStorage.getItem(k); } catch (e) { return mem[k] || null; } }
+      return mem[k] || null;
+    },
+    set: function (k, v) {
+      if (ok) { try { window.localStorage.setItem(k, v); return; } catch (e) { /* fall through */ } }
+      mem[k] = v;
+    },
+    del: function (k) {
+      if (ok) { try { window.localStorage.removeItem(k); } catch (e) {} }
+      delete mem[k];
+    }
+  };
+})();
+
+var STORE_KEY = 'game-scoreboard-saves';
+function loadAll() {
+  try { return JSON.parse(storage.get(STORE_KEY)) || []; } catch (e) { return []; }
+}
+function saveAll(list) {
+  storage.set(STORE_KEY, JSON.stringify(list));
+}
+
+/* ================= Game definitions ================= */
+var GAMES = {
+  doppelkopf: { label: 'Doppelkopf', fixedPlayers: 4, hasRoundScore: true },
+  skat:       { label: 'Skat',       fixedPlayers: 3, hasRoundScore: true },
+  minigolf:   { label: 'Minigolf',   fixedPlayers: 0, hasRoundScore: false }
+};
+
+/* ================= State ================= */
+var state = {
+  game: null,          // 'doppelkopf' | 'skat' | 'minigolf'
+  id: null,            // save id
+  players: [],         // names
+  rounds: []           // [{ score: number|null, states: [0|1|2,...] }]  0=neutral 1=winner 2=loser
+};
+
+var selectedGame = null;
+var playerCount = 4;
+
+/* ================= Screens ================= */
+function show(id) {
+  document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+  document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+/* ================= Start menu ================= */
+function renderSavedList() {
+  var list = loadAll();
+  var el = document.getElementById('saved-list');
+  if (!list.length) { el.innerHTML = '<div class="empty">No saved games</div>'; return; }
+  list.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  el.innerHTML = '';
+  list.forEach(function (s) {
+    var d = new Date(s.updatedAt || s.createdAt || Date.now());
+    var item = document.createElement('div');
+    item.className = 'saved-item';
+    item.innerHTML =
+      '<div class="info"><div class="name"></div>' +
+      '<div class="meta"></div></div>';
+    item.querySelector('.name').textContent = GAMES[s.game] ? GAMES[s.game].label : s.game;
+    item.querySelector('.meta').textContent =
+      s.players.join(', ') + ' · ' + (s.rounds ? s.rounds.length : 0) + ' rounds · ' +
+      d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    var del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '🗑';
+    del.title = 'Delete';
+    del.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var all = loadAll().filter(function (x) { return x.id !== s.id; });
+      saveAll(all);
+      renderSavedList();
+    });
+    item.appendChild(del);
+    item.addEventListener('click', function () { continueGame(s.id); });
+    el.appendChild(item);
+  });
+}
+
+document.querySelectorAll('#screen-menu .btn[data-game]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    selectedGame = b.getAttribute('data-game');
+    playerCount = GAMES[selectedGame].fixedPlayers || 4;
+    document.getElementById('setup-title').textContent = 'New: ' + GAMES[selectedGame].label;
+    document.getElementById('count-card').style.display = GAMES[selectedGame].fixedPlayers ? 'none' : 'block';
+    buildNameInputs();
+    show('screen-setup');
+  });
+});
+
+/* ================= Player setup ================= */
+function buildNameInputs() {
+  var g = document.getElementById('name-inputs');
+  var existing = [];
+  g.querySelectorAll('input').forEach(function (inp, i) { existing[i] = inp.value; });
+  g.innerHTML = '';
+  for (var i = 0; i < playerCount; i++) {
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.placeholder = 'Player ' + (i + 1);
+    inp.value = existing[i] || '';
+    inp.setAttribute('autocapitalize', 'words');
+    g.appendChild(inp);
+  }
+  document.getElementById('pc-value').textContent = playerCount;
+}
+document.getElementById('pc-minus').addEventListener('click', function () {
+  if (playerCount > 1) { playerCount--; buildNameInputs(); }
+});
+document.getElementById('pc-plus').addEventListener('click', function () {
+  if (playerCount < 12) { playerCount++; buildNameInputs(); }
+});
+document.getElementById('setup-back').addEventListener('click', function () {
+  selectedGame = null;
+  show('screen-menu');
+});
+document.getElementById('setup-start').addEventListener('click', function () {
+  var inputs = document.querySelectorAll('#name-inputs input');
+  var names = [];
+  inputs.forEach(function (inp, i) {
+    names.push(inp.value.trim() || 'Player ' + (i + 1));
+  });
+  state.game = selectedGame;
+  state.id = 'sb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+  state.players = names;
+  state.rounds = [];
+  addRound();
+  persist();
+  openBoard();
+});
+
+/* ================= Board logic ================= */
+function addRound() {
+  var st = [];
+  for (var i = 0; i < state.players.length; i++) st.push(0);
+  state.rounds.push({ score: null, states: st });
+}
+
+function triCycle(s) { return s === 0 ? 1 : (s === 1 ? 2 : 0); }
+
+/* Compute player scores for one round. Returns array or null if config invalid. */
+function computeRound(round, game, nPlayers) {
+  var winners = [], losers = [];
+  round.states.forEach(function (s, i) {
+    if (s === 1) winners.push(i);
+    if (s === 2) losers.push(i);
+  });
+  var res = [];
+  var i;
+  if (game === 'skat') {
+    if (!winners.length && !losers.length) return null;
+    for (i = 0; i < nPlayers; i++) res.push(0);
+    var v = round.score || 0;
+    winners.forEach(function (i) { res[i] = v; });
+    losers.forEach(function (i) { res[i] = -v; });
+    return res;
+  }
+  if (game === 'doppelkopf') {
+    if (!round.score || round.score <= 0) return null;
+    var v = round.score;
+    if (winners.length === 2 && losers.length === 2) {
+      for (i = 0; i < nPlayers; i++) res.push(0);
+      winners.forEach(function (i) { res[i] = v; });
+      losers.forEach(function (i) { res[i] = -v; });
+      return res;
+    }
+    if (winners.length === 1 && losers.length === 3) {
+      for (i = 0; i < nPlayers; i++) res.push(0);
+      res[winners[0]] = 3 * v;
+      losers.forEach(function (i) { res[i] = -v; });
+      return res;
+    }
+    if (winners.length === 3 && losers.length === 1) {
+      for (i = 0; i < nPlayers; i++) res.push(0);
+      res[losers[0]] = -3 * v;
+      winners.forEach(function (i) { res[i] = v; });
+      return res;
+    }
+    return null;
+  }
+  // minigolf: raw scores, no computation
+  return null;
+}
+
+function roundSum(round, game, nPlayers) {
+  var vals = computeRound(round, game, nPlayers);
+  if (vals) return vals;
+  return round.states.map(function (s, i) {
+    return (typeof round.scores === 'object' && round.scores) ? (round.scores[i] || 0) : 0;
+  });
+}
+
+function totals() {
+  var t = state.players.map(function () { return 0; });
+  state.rounds.forEach(function (r) {
+    var vals = computeRound(r, state.game, state.players.length) ||
+               (r.scores || state.players.map(function () { return 0; }));
+    vals.forEach(function (v, i) { t[i] += (v || 0); });
+  });
+  return t;
+}
+
+function persist() {
+  var list = loadAll().filter(function (s) { return s.id !== state.id; });
+  list.push({
+    id: state.id,
+    game: state.game,
+    players: state.players,
+    rounds: state.rounds,
+    createdAt: state.createdAt || (state.createdAt = Date.now()),
+    updatedAt: Date.now()
+  });
+  saveAll(list);
+  var info = document.getElementById('save-info');
+  if (info) info.textContent = '✓ Saved automatically · ' + new Date().toLocaleTimeString();
+}
+
+function continueGame(id) {
+  var s = loadAll().find(function (x) { return x.id === id; });
+  if (!s) return;
+  state.game = s.game;
+  state.id = s.id;
+  state.players = s.players;
+  state.rounds = s.rounds || [];
+  state.createdAt = s.createdAt;
+  if (!state.rounds.length) addRound();
+  openBoard();
+}
+
+function openBoard() {
+  var g = GAMES[state.game];
+  document.getElementById('board-title').textContent = g.label;
+  document.getElementById('legend-tap').style.display = g.hasRoundScore ? 'inline' : 'none';
+  renderBoard();
+  show('screen-board');
+}
+
+function renderBoard() {
+  var g = GAMES[state.game];
+  var n = state.players.length;
+  var tbl = document.getElementById('board-table');
+
+  var html = '<thead><tr><th class="rnd">#</th>';
+  state.players.forEach(function (p) { html += '<th>' + p + '</th>'; });
+  if (g.hasRoundScore) html += '<th>Round score</th>';
+  html += '</tr></thead><tbody>';
+
+  state.rounds.forEach(function (r, ri) {
+    html += '<tr><td class="rnd">' + (ri + 1) + '</td>';
+    if (g.hasRoundScore) {
+      var vals = computeRound(r, state.game, n);
+      r.states.forEach(function (s, pi) {
+        var cls = 'score' + (s === 1 ? ' win' : s === 2 ? ' lose' : '');
+        var txt = vals ? vals[pi] : '·';
+        html += '<td class="' + cls + '" data-r="' + ri + '" data-p="' + pi + '">' + txt + '</td>';
+      });
+      html += '<td class="rs"><input type="number" inputmode="numeric" min="1" max="999" ' +
+        'value="' + (r.score === null || r.score === undefined ? '' : r.score) + '" data-r="' + ri + '" /></td>';
+    } else {
+      var vals = (r.scores || state.players.map(function () { return null; }));
+      r.states.forEach(function (s, pi) {
+        var cls = 'mg' + (s === 1 ? ' win' : s === 2 ? ' lose' : '');
+        var v = (vals[pi] === null || vals[pi] === undefined) ? '' : vals[pi];
+        html += '<td class="' + cls + '" data-r="' + ri + '" data-p="' + pi + '">' +
+          '<input type="number" inputmode="numeric" value="' + v + '" data-r="' + ri + '" data-p="' + pi + '" placeholder="·" /></td>';
+      });
+    }
+    html += '</tr>';
+  });
+
+  var t = totals();
+  html += '<tr class="total"><td class="rnd">Σ</td>';
+  t.forEach(function (v) { html += '<td>' + v + '</td>'; });
+  if (g.hasRoundScore) html += '<td></td>';
+  html += '</tr></tbody>';
+
+  tbl.innerHTML = html;
+  updateHint();
+
+  // attach handlers
+  tbl.querySelectorAll('td.score').forEach(function (td) {
+    td.addEventListener('click', function () {
+      var ri = +td.getAttribute('data-r'), pi = +td.getAttribute('data-p');
+      confirmEditRound(ri, function () {
+        state.rounds[ri].states[pi] = triCycle(state.rounds[ri].states[pi]);
+        persist();
+        renderBoard();
+      });
+    });
+  });
+  tbl.querySelectorAll('td.rs input').forEach(function (inp) {
+    inp.addEventListener('focus', function () {
+      var ri = +inp.getAttribute('data-r');
+      if (ri !== state.rounds.length - 1 && !unlockedRounds[ri] && isRoundComplete(state.rounds[ri])) {
+        inp.blur();
+        confirmEditRound(ri, function () { inp.focus(); });
+      }
+    });
+    inp.addEventListener('input', function () {
+      var ri = +inp.getAttribute('data-r');
+      var v = parseInt(inp.value, 10);
+      state.rounds[ri].score = (isNaN(v) || v <= 0) ? null : Math.min(v, 999);
+      persist();
+      renderScoresOnly();
+      maybeAutoAdd(ri, inp);
+    });
+  });
+  tbl.querySelectorAll('td.mg input').forEach(function (inp) {
+    inp.addEventListener('click', function (e) { e.stopPropagation(); });
+    inp.addEventListener('focus', function () {
+      var ri = +inp.getAttribute('data-r');
+      if (ri !== state.rounds.length - 1 && !unlockedRounds[ri] && isRoundComplete(state.rounds[ri])) {
+        inp.blur();
+        confirmEditRound(ri, function () { inp.focus(); });
+      }
+    });
+    inp.addEventListener('input', function () {
+      var ri = +inp.getAttribute('data-r'), pi = +inp.getAttribute('data-p');
+      if (!state.rounds[ri].scores) state.rounds[ri].scores = state.players.map(function () { return null; });
+      var v = parseInt(inp.value, 10);
+      state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
+      persist();
+      renderTotalsOnly();
+    });
+    inp.addEventListener('change', function () {
+      var ri = +inp.getAttribute('data-r'), pi = +inp.getAttribute('data-p');
+      var v = parseInt(inp.value, 10);
+      state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
+      // auto winner/loser for minigolf: lowest = winner, highest = loser within completed round
+      autoMarkMinigolf(ri);
+      persist();
+      renderBoard();
+    });
+  });
+}
+
+function renderScoresOnly() {
+  var n = state.players.length;
+  var tbl = document.getElementById('board-table');
+  state.rounds.forEach(function (r, ri) {
+    var vals = computeRound(r, state.game, n);
+    r.states.forEach(function (s, pi) {
+      var td = tbl.querySelector('td.score[data-r="' + ri + '"][data-p="' + pi + '"]');
+      if (!td) return;
+      td.textContent = vals ? vals[pi] : '·';
+      td.classList.toggle('win', s === 1);
+      td.classList.toggle('lose', s === 2);
+    });
+  });
+  renderTotalsOnly();
+}
+
+function renderTotalsOnly() {
+  var t = totals();
+  var row = document.querySelector('#board-table tr.total');
+  if (!row) return;
+  var tds = row.querySelectorAll('td:not(.rnd)');
+  tds.forEach(function (td, i) { if (i < t.length) td.textContent = t[i]; });
+}
+
+function autoMarkMinigolf(ri) {
+  var r = state.rounds[ri];
+  if (!r.scores) return;
+  var valid = r.scores.every(function (v) { return v !== null && v !== undefined; });
+  if (!valid) return;
+  var min = Math.min.apply(null, r.scores);
+  var max = Math.max.apply(null, r.scores);
+  r.states = r.scores.map(function (v) {
+    if (min === max) return 0;
+    return v === min ? 1 : (v === max ? 2 : 0);
+  });
+}
+
+function updateHint() {
+  var g = GAMES[state.game];
+  var el = document.getElementById('board-hint');
+  if (state.game === 'doppelkopf') {
+    el.textContent = 'Exactly 2 vs 2, or a solo (1 vs 3): the solo player gets 3× the round score. Sum per round is always 0.';
+  } else if (state.game === 'skat') {
+    el.textContent = 'Winners get +round score, losers get −round score.';
+  } else {
+    el.textContent = 'Enter each player\'s strokes per round. Lowest score = winner (green), highest = loser (red).';
+  }
+}
+
+/* Completion check for a round (used by auto-add and edit confirmation) */
+function isRoundComplete(r) {
+  var g = GAMES[state.game];
+  if (g.hasRoundScore) {
+    var w = r.states.filter(function (s) { return s === 1; }).length;
+    var l = r.states.filter(function (s) { return s === 2; }).length;
+    var validStates =
+      (state.game === 'skat') ? (w > 0 || l > 0) :
+      (state.game === 'doppelkopf') ? ((w === 2 && l === 2) || (w === 1 && l === 3) || (w === 3 && l === 1)) : false;
+    return validStates && r.score !== null && r.score > 0;
+  }
+  return !!(r.scores && r.scores.every(function (v) { return v !== null; }));
+}
+
+/* ================= Confirm dialog before editing completed rounds ================= */
+var unlockedRounds = {};
+var pendingEdit = null;
+var modal = document.getElementById('modal-backdrop');
+
+function confirmEditRound(ri, action) {
+  if (ri === state.rounds.length - 1 || unlockedRounds[ri] || !isRoundComplete(state.rounds[ri])) {
+    action();
+    return;
+  }
+  pendingEdit = { ri: ri, action: action };
+  document.getElementById('modal-text').textContent =
+    'Round ' + (ri + 1) + ' is already completed. Do you want to edit it?';
+  modal.classList.add('open');
+}
+document.getElementById('modal-ok').addEventListener('click', function () {
+  modal.classList.remove('open');
+  if (pendingEdit) {
+    unlockedRounds[pendingEdit.ri] = true;
+    var act = pendingEdit.action;
+    pendingEdit = null;
+    act();
+  }
+});
+document.getElementById('modal-cancel').addEventListener('click', function () {
+  modal.classList.remove('open');
+  pendingEdit = null;
+});
+modal.addEventListener('click', function (e) {
+  if (e.target === modal) { modal.classList.remove('open'); pendingEdit = null; }
+});
+
+/* Auto-add a new row when the current round is complete */
+function maybeAutoAdd(ri, focusedInput) {
+  var g = GAMES[state.game];
+  var r = state.rounds[ri];
+  var complete = isRoundComplete(r);
+  if (complete && ri === state.rounds.length - 1) {
+    addRound();
+    persist();
+    renderBoard();
+    if (g.hasRoundScore) {
+      var next = document.querySelector('td.rs input[data-r="' + (ri + 1) + '"]');
+      if (next) next.focus();
+    }
+  }
+}
+
+/* ================= Board bar ================= */
+document.getElementById('btn-add-row').addEventListener('click', function () {
+  addRound();
+  persist();
+  renderBoard();
+  var tbl = document.getElementById('board-table');
+  tbl.scrollLeft = 0;
+  window.scrollTo(0, document.body.scrollHeight);
+});
+document.getElementById('board-menu').addEventListener('click', function () {
+  renderSavedList();
+  show('screen-menu');
+});
+
+/* ================= Init ================= */
+renderSavedList();
+</script>
+</body>
+</html>
