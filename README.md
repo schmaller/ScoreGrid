@@ -1,6 +1,6 @@
 # ScoreGrid
 
-Offline-capable scoreboard PWA for card and party games.
+Offline-capable PWA to track scores for card and party games.
 
 ## Features
 
@@ -8,7 +8,6 @@ Offline-capable scoreboard PWA for card and party games.
 - **Skat** (3 players): winners get +round score, losers −round score
 - **Minigolf** (1–12 players): stroke entry per player, lowest = winner (green), highest = loser (red)
 - Tap cells to cycle neutral → winner → loser
-- Auto-adds a new round when the current one is complete
 - Confirmation dialog before editing completed rounds
 - Auto-save to `localStorage`, multiple saved games with continue/delete
 
