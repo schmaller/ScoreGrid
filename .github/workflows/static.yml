@@ -32,22 +32,17 @@ jobs:
     steps:
       - name: Checkout main
         uses: actions/checkout@v5
-        with: { ref: main, path: main-src }
+        with: { ref: main, path: stable }
       - name: Checkout dev
         uses: actions/checkout@v5
-        with: { ref: dev, path: dev-src }
-      - name: Assemble site
-        run: |
-          mkdir -p site/ScoreGrid site/ScoreGrid-dev
-          cp -r main-src/. site/ScoreGrid/ && rm -rf site/ScoreGrid/.git
-          cp -r dev-src/.  site/ScoreGrid-dev/ && rm -rf site/ScoreGrid-dev/.git
+        with: { ref: dev, path: dev }
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
           # Upload both repo
-          path: 'site'
+          path: '.'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
