@@ -69,13 +69,21 @@
   .saved-item .meta { color: var(--muted); font-size: .8rem; }
   .saved-item .del { background: none; border: none; color: #f87171; font-size: 1.2rem; cursor: pointer; padding: 6px; }
 
-  .tablewrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
+  .tablewrap {
+    overflow: auto; -webkit-overflow-scrolling: touch;
+    max-height: max(240px, calc(100vh - 235px));
+    border-radius: 10px; border: 1px solid var(--border);
+  }
   table { border-collapse: collapse; width: 100%; min-width: 100%; }
   th, td {
     border: 1px solid var(--border); padding: 0; text-align: center;
     min-width: 56px; height: 46px; font-size: .95rem;
   }
-  th { background: var(--panel); padding: 8px 4px; font-size: .85rem; position: sticky; top: 0; }
+  th {
+    background: var(--panel); padding: 8px 4px; font-size: .85rem;
+    position: sticky; top: 0; z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
   th.rnd, td.rnd { min-width: 36px; color: var(--muted); font-size: .8rem; background: var(--panel); }
   td.score { cursor: pointer; user-select: none; font-weight: 700; }
   td.score.win { background: var(--win-bg); color: #4ade80; }
@@ -109,6 +117,9 @@
   }
   .footbar .btn { margin: 0; flex: 1; }
   .hint { color: var(--muted); font-size: .8rem; margin: 8px 2px; }
+  .buildstamp { color: var(--muted); font-size: .7rem; text-align: center; margin-top: 14px; opacity: .8; }
+  .applinks { text-align: center; margin-top: 14px; font-size: .75rem; }
+  .applinks a { color: var(--accent); text-decoration: none; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
   .savedtime { color: var(--muted); font-size: .75rem; text-align: center; margin-top: 6px; }
   #modal-backdrop {
@@ -137,6 +148,8 @@
   </div>
   <h2>Continue Game</h2>
   <div class="card" id="saved-list" style="padding:4px 16px;"><div class="empty">No saved games</div></div>
+  <div class="applinks"><a href="https://github.com/schmaller/ScoreGrid" target="_blank" rel="noopener">GitHub project</a> · <a href="https://github.com/schmaller/ScoreGrid/issues" target="_blank" rel="noopener">Issues</a></div>
+  <div class="buildstamp"></div>
 </div>
 
 <!-- ============ PLAYER SETUP ============ -->
@@ -652,6 +665,9 @@ document.getElementById('board-menu').addEventListener('click', function () {
 });
 
 /* ================= Init ================= */
+document.querySelectorAll('.buildstamp').forEach(function (el) {
+  el.textContent = 'Build 2026-12-20 02:06 UTC';
+});
 renderSavedList();
 </script>
 </body>
