@@ -39,8 +39,8 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p site/ScoreGrid site/ScoreGrid-dev
-          mv main-src/. site/ScoreGrid/ && rm -rf site/ScoreGrid/.git
-          mv dev-src/.  site/ScoreGrid-dev/ && rm -rf site/ScoreGrid-dev/.git
+          cp -r main-src/. site/ScoreGrid/ && rm -rf site/ScoreGrid/.git
+          cp -r dev-src/.  site/ScoreGrid-dev/ && rm -rf site/ScoreGrid-dev/.git
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
