@@ -117,6 +117,7 @@
   }
   .footbar .btn { margin: 0; flex: 1; }
   .hint { color: var(--muted); font-size: .8rem; margin: 8px 2px; }
+  .buildstamp { color: var(--muted); font-size: .7rem; text-align: center; margin-top: 14px; opacity: .8; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
   .savedtime { color: var(--muted); font-size: .75rem; text-align: center; margin-top: 6px; }
   #modal-backdrop {
@@ -145,6 +146,7 @@
   </div>
   <h2>Continue Game</h2>
   <div class="card" id="saved-list" style="padding:4px 16px;"><div class="empty">No saved games</div></div>
+  <div class="buildstamp"></div>
 </div>
 
 <!-- ============ PLAYER SETUP ============ -->
@@ -660,6 +662,9 @@ document.getElementById('board-menu').addEventListener('click', function () {
 });
 
 /* ================= Init ================= */
+document.querySelectorAll('.buildstamp').forEach(function (el) {
+  el.textContent = 'Build 2026-12-20 02:06 UTC';
+});
 renderSavedList();
 </script>
 </body>
