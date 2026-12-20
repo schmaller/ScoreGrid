@@ -1,5 +1,5 @@
 {
-  "name": "ScoreGrid – Game Scoreboard",
+  "name": "ScoreGrid",
   "short_name": "ScoreGrid",
   "description": "Offline-capable scoreboard for Doppelkopf, Skat and Minigolf.",
   "id": "scoregrid",

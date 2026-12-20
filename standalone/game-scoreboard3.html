@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Game Scoreboard</title>
+<title>ScoreGrid</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -27,6 +27,7 @@
     font-size: 16px;
     min-height: 100vh;
   }
+  .appicon { width: 30px; height: 30px; border-radius: 8px; vertical-align: -7px; margin-right: 8px; }
   .screen { display: none; padding: 16px; max-width: 720px; margin: 0 auto; padding-bottom: 90px; }
   .screen.active { display: block; }
   h1 { font-size: 1.5rem; margin: 8px 0 16px; text-align: center; }
@@ -127,7 +128,7 @@
 
 <!-- ============ START MENU ============ -->
 <div id="screen-menu" class="screen active">
-  <h1>🎯 Scoreboard</h1>
+  <h1><img class="appicon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAAC9klEQVR42u3dsQnCUBCA4Wxgp51lQCcQ3MA1ncNNHMQu9iLvJSrnhfuKv46EfOQgvHPY7I6TVLXBTRAAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAEgASABIAUg0Ap9sjVXN+8/5wTtWc37y9XlIFAAAAAAAAAAAAAAAArw9hxIP+SwARMFrX/gRABIzWtQF48xBGvRl6118CIOrN0Lv+EgBRb4be9QEwAhmBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwGMtiLIuxrEa0GtFqRCOQEcgIBAAAAAAAAAAAAACA5E/yJAAkACQAJAAkACQAJAAkAL5rjV9Vfb2Ouc8AAAAAAAAAAAAAANQBkP10lVNsMfe5JIA1nK91jjnmPhuBjEBGIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALMayGMtiLKsRrUa0GtEIZAQyAgEAAAAAAAAAAAAAIPmTPAkACQAJAAkACQAJAAkACYB+93FMla/Xeb5eAwAAAAAAAAAAAABQB0AEjNa1nWLLcYqtJICoN0Pv+s4x//8csxHICGQEAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAYiyLsSzGshrRakSrEY1ARiAjEAAAAAAAAAAAAAAAkj/JkwCQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQZvYEt8dryXcyQz4AAAAASUVORK5CYII=" alt="" />ScoreGrid</h1>
   <h2>New Game</h2>
   <div class="card" style="padding:8px 16px;">
     <button class="btn" data-game="doppelkopf">Doppelkopf <span class="subtitle" style="display:inline">4 players</span></button>
@@ -159,11 +160,11 @@
   <button class="btn primary" id="setup-start">Start Game</button>
 </div>
 
-<!-- ============ SCOREBOARD ============ -->
+<!-- ============ SCOREGRID ============ -->
 <div id="screen-board" class="screen">
   <div class="backbar">
     <button class="btn" id="board-menu">‹ Menu</button>
-    <h1 id="board-title">Scoreboard</h1>
+    <h1 id="board-title">ScoreGrid</h1>
   </div>
   <div class="tablewrap">
     <table id="board-table"></table>
@@ -510,7 +511,6 @@ function renderBoard() {
       state.rounds[ri].score = (isNaN(v) || v <= 0) ? null : Math.min(v, 999);
       persist();
       renderScoresOnly();
-      maybeAutoAdd(ri, inp);
     });
   });
   tbl.querySelectorAll('td.mg input').forEach(function (inp) {
@@ -636,22 +636,6 @@ document.getElementById('modal-cancel').addEventListener('click', function () {
 modal.addEventListener('click', function (e) {
   if (e.target === modal) { modal.classList.remove('open'); pendingEdit = null; }
 });
-
-/* Auto-add a new row when the current round is complete */
-function maybeAutoAdd(ri, focusedInput) {
-  var g = GAMES[state.game];
-  var r = state.rounds[ri];
-  var complete = isRoundComplete(r);
-  if (complete && ri === state.rounds.length - 1) {
-    addRound();
-    persist();
-    renderBoard();
-    if (g.hasRoundScore) {
-      var next = document.querySelector('td.rs input[data-r="' + (ri + 1) + '"]');
-      if (next) next.focus();
-    }
-  }
-}
 
 /* ================= Board bar ================= */
 document.getElementById('btn-add-row').addEventListener('click', function () {
