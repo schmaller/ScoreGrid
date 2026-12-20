@@ -28,16 +28,26 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    # deploy main AND dev
     steps:
-      - name: Checkout
+      - name: Checkout main
         uses: actions/checkout@v5
+        with: { ref: main, path: main-src }
+      - name: Checkout dev
+        uses: actions/checkout@v5
+        with: { ref: dev, path: dev-src }
+      - name: Assemble site
+        run: |
+          mkdir -p site/ScoreGrid site/ScoreGrid-dev
+          mv main-src/. site/ScoreGrid/ && rm -rf site/ScoreGrid/.git
+          mv dev-src/.  site/ScoreGrid-dev/ && rm -rf site/ScoreGrid-dev/.git
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          # Upload full repo
-          path: '.'
+          # Upload both repo
+          path: 'site'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
