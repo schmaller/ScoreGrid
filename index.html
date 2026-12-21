@@ -303,9 +303,16 @@ function renderSavedList() {
     del.title = 'Delete';
     del.addEventListener('click', function (e) {
       e.stopPropagation();
-      var all = loadAll().filter(function (x) { return x.id !== s.id; });
-      saveAll(all);
-      renderSavedList();
+      askConfirm(
+        'Delete saved game "' + item.querySelector('.name').textContent + ' \u2014 ' +
+        s.players.join(', ') + '"? This cannot be undone.',
+        'Delete',
+        function () {
+          var all = loadAll().filter(function (x) { return x.id !== s.id; });
+          saveAll(all);
+          renderSavedList();
+        }
+      );
     });
     item.appendChild(del);
     item.addEventListener('click', function () { continueGame(s.id); });
@@ -527,9 +534,10 @@ function renderBoard() {
   tbl.querySelectorAll('td.rs input').forEach(function (inp) {
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && !unlockedRounds[ri] && isRoundComplete(state.rounds[ri])) {
+      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+        if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
-        confirmEditRound(ri, function () { inp.focus(); });
+        confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
       }
     });
     inp.addEventListener('input', function () {
@@ -544,9 +552,10 @@ function renderBoard() {
     inp.addEventListener('click', function (e) { e.stopPropagation(); });
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && !unlockedRounds[ri] && isRoundComplete(state.rounds[ri])) {
+      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+        if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
-        confirmEditRound(ri, function () { inp.focus(); });
+        confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
       }
     });
     inp.addEventListener('input', function () {
@@ -632,36 +641,39 @@ function isRoundComplete(r) {
   return !!(r.scores && r.scores.every(function (v) { return v !== null; }));
 }
 
-/* ================= Confirm dialog before editing completed rounds ================= */
-var unlockedRounds = {};
-var pendingEdit = null;
+/* ================= Confirm dialogs (edit completed rounds, delete saved games) ================= */
+var pendingConfirm = null;
+var focusAllowed = null; /* one-shot pass so an approved focus does not immediately re-confirm */
 var modal = document.getElementById('modal-backdrop');
 
+function askConfirm(text, okLabel, onOk) {
+  pendingConfirm = onOk;
+  document.getElementById('modal-text').textContent = text;
+  document.getElementById('modal-ok').textContent = okLabel;
+  modal.classList.add('open');
+}
+
 function confirmEditRound(ri, action) {
-  if (ri === state.rounds.length - 1 || unlockedRounds[ri] || !isRoundComplete(state.rounds[ri])) {
+  if (ri === state.rounds.length - 1 || !isRoundComplete(state.rounds[ri])) {
     action();
     return;
   }
-  pendingEdit = { ri: ri, action: action };
-  document.getElementById('modal-text').textContent =
-    'Round ' + (ri + 1) + ' is already completed. Do you want to edit it?';
-  modal.classList.add('open');
+  askConfirm('Round ' + (ri + 1) + ' is already completed. Do you want to edit it?', 'Edit round', action);
 }
 document.getElementById('modal-ok').addEventListener('click', function () {
   modal.classList.remove('open');
-  if (pendingEdit) {
-    unlockedRounds[pendingEdit.ri] = true;
-    var act = pendingEdit.action;
-    pendingEdit = null;
-    act();
+  if (pendingConfirm) {
+    var f = pendingConfirm;
+    pendingConfirm = null;
+    f();
   }
 });
 document.getElementById('modal-cancel').addEventListener('click', function () {
   modal.classList.remove('open');
-  pendingEdit = null;
+  pendingConfirm = null;
 });
 modal.addEventListener('click', function (e) {
-  if (e.target === modal) { modal.classList.remove('open'); pendingEdit = null; }
+  if (e.target === modal) { modal.classList.remove('open'); pendingConfirm = null; }
 });
 
 /* ================= Board bar ================= */
