@@ -120,6 +120,9 @@
   .buildstamp { color: var(--muted); font-size: .7rem; text-align: center; margin-top: 14px; opacity: .8; }
   .applinks { text-align: center; margin-top: 14px; font-size: .75rem; }
   .applinks a { color: var(--accent); text-decoration: none; }
+  .fields input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1rem; margin-bottom: 4px; }
+  .statusline { color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; }
+  .iconbtn { background: none; border: none; color: var(--accent); font-size: 1rem; cursor: pointer; padding: 2px 8px; vertical-align: 1px; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
   .savedtime { color: var(--muted); font-size: .75rem; text-align: center; margin-top: 6px; }
   #modal-backdrop {
@@ -148,6 +151,9 @@
   </div>
   <h2>Continue Game</h2>
   <div class="card" id="saved-list" style="padding:4px 16px;"><div class="empty">No saved games</div></div>
+  <h2>Sync <button class="iconbtn" id="sync-refresh" title="Check server for new games">&#10227;</button></h2>
+  <div class="card" id="remote-list" style="padding:4px 16px;"><div class="empty">Sync not configured</div></div>
+  <button class="btn small" id="menu-settings">&#9881; WebDAV Settings</button>
   <div class="applinks"><a href="https://github.com/schmaller/ScoreGrid" target="_blank" rel="noopener">GitHub project</a> · <a href="https://github.com/schmaller/ScoreGrid/issues" target="_blank" rel="noopener">Issues</a></div>
   <div class="buildstamp"></div>
 </div>
@@ -189,9 +195,31 @@
   </div>
   <div class="hint" id="board-hint"></div>
   <div class="savedtime" id="save-info"></div>
+  <div class="statusline" id="sync-info"></div>
   <div class="footbar">
     <button class="btn" id="btn-add-row">+ Round</button>
   </div>
+</div>
+
+<!-- ============ WEBDAV SETTINGS ============ -->
+<div id="screen-settings" class="screen">
+  <div class="backbar">
+    <button class="btn" id="settings-back">&#8249; Back</button>
+    <h1>WebDAV Sync</h1>
+  </div>
+  <div class="card">
+    <div class="subtitle">Server directory URL (WebDAV)</div>
+    <div class="fields"><input type="url" id="dav-url" placeholder="https://cloud.example.com/remote.php/dav/files/user/ScoreGrid/" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
+    <div class="subtitle">Username</div>
+    <div class="fields"><input type="text" id="dav-user" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
+    <div class="subtitle">Password (stored only on this device)</div>
+    <div class="fields"><input type="password" id="dav-pass" autocomplete="off" /></div>
+    <div class="subtitle">Sync interval in seconds (1–300, default 5)</div>
+    <div class="fields"><input type="number" id="dav-poll" inputmode="numeric" min="1" max="300" step="1" /></div>
+    <button class="btn primary" id="dav-save">Save &amp; Sync</button>
+    <button class="btn" id="dav-test">Test connection</button>
+  </div>
+  <div class="hint" id="dav-hint"></div>
 </div>
 
 <!-- ============ CONFIRM DIALOG ============ -->
@@ -233,11 +261,43 @@ var storage = (function () {
 })();
 
 var STORE_KEY = 'game-scoreboard-saves';
+var STORE_VER_KEY = 'scoregrid-storage-version';
+var STORE_VERSION = 2;
+
+/* Incremental migrations: MIGRATIONS[n] upgrades persistent storage from version n-1 to n.
+   Run once per session via migrateStorage() before any read. */
+var MIGRATIONS = {
+  2: function () {
+    /* v1 -> v2: bare saves array wrapped in versioned envelope; save records unchanged */
+    var list = [];
+    try {
+      var raw = JSON.parse(storage.get(STORE_KEY));
+      if (Array.isArray(raw)) list = raw;
+    } catch (e) {}
+    storage.set(STORE_KEY, JSON.stringify({ v: 2, saves: list }));
+  }
+};
+
+function migrateStorage() {
+  var v = parseInt(storage.get(STORE_VER_KEY), 10);
+  if (isNaN(v)) v = (storage.get(STORE_KEY) !== null) ? 1 : STORE_VERSION; /* existing data = v1, fresh install = current */
+  while (v < STORE_VERSION) {
+    v++;
+    if (MIGRATIONS[v]) { try { MIGRATIONS[v](); } catch (e) {} }
+  }
+  storage.set(STORE_VER_KEY, String(v)); /* persist even when nothing needed migrating */
+}
+
 function loadAll() {
-  try { return JSON.parse(storage.get(STORE_KEY)) || []; } catch (e) { return []; }
+  try {
+    var raw = JSON.parse(storage.get(STORE_KEY));
+    if (raw && raw.v && Array.isArray(raw.saves)) return raw.saves;
+    if (Array.isArray(raw)) return raw; /* defensive: unversioned data */
+  } catch (e) {}
+  return [];
 }
 function saveAll(list) {
-  storage.set(STORE_KEY, JSON.stringify(list));
+  storage.set(STORE_KEY, JSON.stringify({ v: STORE_VERSION, saves: list }));
 }
 
 /* ================= Game definitions ================= */
@@ -442,6 +502,7 @@ function persist() {
   saveAll(list);
   var info = document.getElementById('save-info');
   if (info) info.textContent = '✓ Saved automatically · ' + new Date().toLocaleTimeString();
+  schedulePush();
 }
 
 function continueGame(id) {
@@ -676,11 +737,292 @@ document.getElementById('board-menu').addEventListener('click', function () {
   show('screen-menu');
 });
 
+/* ================= WebDAV sync ================= */
+var DAV_KEY = 'scoregrid-webdav';
+var DAV_DISMISS_KEY = 'scoregrid-dav-dismissed';
+var pushTimer = null, pullTimer = null, pushInFlight = false, pushQueued = false;
+var remoteEtags = {};    /* id -> { etag, gz } */
+var lastSyncedCopy = {}; /* id -> JSON string of the last synced state (three-way merge base) */
+var remoteGames = [];    /* games found on server that are not local */
+
+function davSettings() { try { return JSON.parse(storage.get(DAV_KEY)) || null; } catch (e) { return null; } }
+function hasDav() { var c = davSettings(); return !!(c && c.url); }
+function davAuth(cfg) { return 'Basic ' + btoa((cfg.user || '') + ':' + (cfg.pass || '')); }
+function davUrl(cfg, name) { return cfg.url.replace(/\/?$/, '/') + encodeURIComponent(name); }
+function supportsGzip() { return typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'; }
+
+async function gzipJson(obj) {
+  var data = JSON.stringify(obj);
+  if (!supportsGzip()) return { bytes: new TextEncoder().encode(data), gz: false };
+  var cs = new CompressionStream('gzip');
+  var buf = await new Response(new Blob([data]).stream().pipeThrough(cs)).arrayBuffer();
+  return { bytes: new Uint8Array(buf), gz: true };
+}
+async function ungzipAny(bytes, gz) {
+  if (!gz) return new TextDecoder().decode(bytes);
+  var buf = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return new TextDecoder().decode(buf);
+}
+function cloneRound(r) { return JSON.parse(JSON.stringify(r || {})); }
+function normalizeState(s) {
+  var n = s.players.length;
+  s.rounds.forEach(function (r) {
+    r.states = r.states || [];
+    while (r.states.length < n) r.states.push(0);
+    if (r.scores) { while (r.scores.length < n) r.scores.push(null); }
+  });
+  return s;
+}
+/* Three-way merge at round level. Player names/count are immutable for an existing game
+   (taken from the local state). If a round changed on both sides (or base unknown), remote wins;
+   rounds that exist only locally or only remotely are kept. */
+function mergeStates(base, local, remote) {
+  var out = { id: local.id, game: local.game || remote.game, players: local.players, rounds: [] };
+  var n = Math.max((local.rounds || []).length, (remote.rounds || []).length);
+  for (var i = 0; i < n; i++) {
+    var l = local.rounds && local.rounds[i], r = remote.rounds && remote.rounds[i], b = base && base.rounds && base.rounds[i];
+    if (!l) { out.rounds.push(cloneRound(r)); continue; }
+    if (!r) { out.rounds.push(cloneRound(l)); continue; }
+    var lChanged = !b || JSON.stringify(l) !== JSON.stringify(b);
+    var rChanged = !b || JSON.stringify(r) !== JSON.stringify(b);
+    out.rounds.push((rChanged || !lChanged) ? cloneRound(r) : cloneRound(l));
+  }
+  return out;
+}
+function setSyncInfo(msg) {
+  var el = document.getElementById('sync-info');
+  if (el) el.textContent = hasDav() ? msg : '';
+}
+
+/* --- push (called debounced after every persist) --- */
+function schedulePush() {
+  if (!hasDav()) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(function () { pushCurrent(); }, 800);
+}
+async function pushCurrent() {
+  var cfg = davSettings();
+  if (!cfg || !state.id) return;
+  if (pushInFlight) { pushQueued = true; return; }
+  pushInFlight = true;
+  try {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      setSyncInfo('Syncing\u2026');
+      var packed = await gzipJson(state);
+      var name = state.id + (packed.gz ? '.json.gz' : '.json');
+      var headers = { Authorization: davAuth(cfg), 'Content-Type': packed.gz ? 'application/gzip' : 'application/json' };
+      var known = remoteEtags[state.id];
+      if (known && known.etag) headers['If-Match'] = known.etag; else headers['If-None-Match'] = '*';
+      var res = await fetch(davUrl(cfg, name), { method: 'PUT', headers: headers, body: packed.bytes });
+      if (res.status === 412 && attempt === 0) { await pullAndMerge(cfg); continue; } /* someone else wrote: merge, then push merged */
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      remoteEtags[state.id] = { etag: res.headers.get('ETag') || (known && known.etag) || null, gz: packed.gz };
+      lastSyncedCopy[state.id] = JSON.stringify(state);
+      setSyncInfo('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      break;
+    }
+  } catch (e) { setSyncInfo('Sync failed: ' + e.message); }
+  pushInFlight = false;
+  if (pushQueued) { pushQueued = false; schedulePush(); }
+}
+
+/* --- pull + merge for the currently open game --- */
+async function pullAndMerge(cfg) {
+  cfg = cfg || davSettings();
+  if (!cfg || !state.id) return false;
+  var known = remoteEtags[state.id];
+  var name = state.id + (known && known.gz ? '.json.gz' : '.json');
+  var headers = { Authorization: davAuth(cfg) };
+  if (known && known.etag) headers['If-None-Match'] = known.etag;
+  var res = await fetch(davUrl(cfg, name), { headers: headers });
+  if (res.status === 304 || res.status === 404) return false; /* unchanged or not yet on server */
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  var etag = res.headers.get('ETag');
+  var bytes = new Uint8Array(await res.arrayBuffer());
+  var gz = known ? known.gz : /\.json\.gz$/.test(name);
+  var remote = JSON.parse(await ungzipAny(bytes, gz));
+  var base = null;
+  try { base = lastSyncedCopy[state.id] ? JSON.parse(lastSyncedCopy[state.id]) : null; } catch (e) { base = null; }
+  var merged = mergeStates(base, state, remote);
+  merged.id = state.id;
+  merged.game = state.game;
+  if (state.createdAt) merged.createdAt = state.createdAt;
+  state.players = merged.players;
+  state.rounds = merged.rounds;
+  normalizeState(state);
+  lastSyncedCopy[state.id] = JSON.stringify(state);
+  remoteEtags[state.id] = { etag: etag, gz: gz };
+  persist();
+  renderBoard();
+  return true;
+}
+
+/* --- discovery: list WebDAV directory, offer new games --- */
+async function discoverRemote() {
+  var cfg = davSettings();
+  if (!cfg) { renderRemoteList(); return; }
+  var res = await fetch(cfg.url, { method: 'PROPFIND', headers: { Authorization: davAuth(cfg), Depth: '1' } });
+  if (res.status !== 207 && !res.ok) throw new Error('HTTP ' + res.status);
+  var xml = await res.text();
+  var re = /<(?:[A-Za-z][\w.-]*:)?href>\s*([^<]+?)\s*<\/(?:[A-Za-z][\w.-]*:)?href>/g;
+  var m, found = {};
+  while ((m = re.exec(xml)) !== null) {
+    var f = decodeURIComponent(m[1].split('?')[0].split('/').pop());
+    var fm = f.match(/^(sb_[A-Za-z0-9_]+)\.json(\.gz)?$/);
+    if (fm) found[fm[1]] = !!fm[2];
+  }
+  var locals = {};
+  loadAll().forEach(function (s) { locals[s.id] = true; });
+  var dismissed = {};
+  try { dismissed = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  remoteGames = Object.keys(found).filter(function (id) { return !locals[id] && !dismissed[id]; })
+    .map(function (id) { return { id: id, gz: found[id] }; });
+  renderRemoteList();
+}
+function renderRemoteList() {
+  var el = document.getElementById('remote-list');
+  if (!el) return;
+  if (!hasDav()) { el.innerHTML = '<div class="empty">Sync not configured</div>'; return; }
+  if (!remoteGames.length) { el.innerHTML = '<div class="empty">No new games on server</div>'; return; }
+  el.innerHTML = '';
+  remoteGames.forEach(function (g) {
+    var item = document.createElement('div');
+    item.className = 'saved-item';
+    var info = document.createElement('div'); info.className = 'info';
+    var nm = document.createElement('div'); nm.className = 'name'; nm.textContent = g.id;
+    var meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = 'New on server \u00b7 tap Load';
+    info.appendChild(nm); info.appendChild(meta);
+    var load = document.createElement('button'); load.className = 'btn small'; load.textContent = 'Load';
+    load.addEventListener('click', function (e) { e.stopPropagation(); loadRemoteGame(g); });
+    var del = document.createElement('button'); del.className = 'del'; del.textContent = '\u2715'; del.title = 'Ignore';
+    del.addEventListener('click', function (e) { e.stopPropagation(); dismissRemote(g.id); });
+    item.appendChild(info); item.appendChild(load); item.appendChild(del);
+    el.appendChild(item);
+  });
+}
+async function loadRemoteGame(g) {
+  var cfg = davSettings();
+  if (!cfg) return;
+  try {
+    var res = await fetch(davUrl(cfg, g.id + (g.gz ? '.json.gz' : '.json')), { headers: { Authorization: davAuth(cfg) } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var bytes = new Uint8Array(await res.arrayBuffer());
+    var st = normalizeState(JSON.parse(await ungzipAny(bytes, g.gz)));
+    st.id = g.id;
+    lastSyncedCopy[g.id] = JSON.stringify(st);
+    remoteEtags[g.id] = { etag: res.headers.get('ETag'), gz: g.gz };
+    var all = loadAll().filter(function (x) { return x.id !== g.id; });
+    all.push(st);
+    saveAll(all);
+    renderSavedList();
+    remoteGames = remoteGames.filter(function (x) { return x.id !== g.id; });
+    renderRemoteList();
+    setSyncInfo('Loaded ' + g.id + ' from server');
+  } catch (e) { setSyncInfo('Load failed: ' + e.message); }
+}
+function dismissRemote(id) {
+  var d = {};
+  try { d = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  d[id] = true;
+  storage.set(DAV_DISMISS_KEY, JSON.stringify(d));
+  remoteGames = remoteGames.filter(function (x) { return x.id !== id; });
+  renderRemoteList();
+}
+
+/* --- polling loop --- */
+function pollIntervalMs() {
+  var cfg = davSettings();
+  var sec = parseInt(cfg && cfg.pollSec, 10);
+  if (isNaN(sec) || sec < 1) sec = 5;
+  return Math.min(sec, 300) * 1000;
+}
+function startPolling() { if (!hasDav()) return; stopPolling(); pullTimer = setInterval(pollTick, pollIntervalMs()); }
+function stopPolling() { if (pullTimer) { clearInterval(pullTimer); pullTimer = null; } }
+async function pollTick() {
+  if (document.visibilityState !== 'visible') return;
+  var onBoard = document.getElementById('screen-board').classList.contains('active');
+  try {
+    if (onBoard && state.id) await pullAndMerge();
+  } catch (e) { setSyncInfo('Sync: ' + e.message); }
+}
+
+/* Discovery only on demand: at app start or via the sync icon. */
+function remoteListMsg(msg) {
+  var el = document.getElementById('remote-list');
+  if (!el) return;
+  el.innerHTML = '';
+  var d = document.createElement('div');
+  d.className = 'empty';
+  d.textContent = msg;
+  el.appendChild(d);
+}
+document.getElementById('sync-refresh').addEventListener('click', function () {
+  if (!hasDav()) { fillSettingsForm(); show('screen-settings'); return; }
+  remoteListMsg('Checking server\u2026');
+  discoverRemote().catch(function (e) { remoteListMsg('\u26a0 ' + e.message); });
+});
+
+/* --- settings screen --- */
+function fillSettingsForm() {
+  var cfg = davSettings() || { url: '', user: '', pass: '' };
+  document.getElementById('dav-url').value = cfg.url || '';
+  document.getElementById('dav-user').value = cfg.user || '';
+  document.getElementById('dav-pass').value = cfg.pass || '';
+  document.getElementById('dav-poll').value = cfg.pollSec || 5;
+  document.getElementById('dav-hint').textContent =
+    'Each game is stored as <id>.json.gz (gzip-compressed; falls back to plain .json if the browser lacks CompressionStream). Polling uses ETags so unchanged checks transfer almost nothing; the interval is configurable (default 5 s). The server must allow CORS requests from this app.';
+}
+document.getElementById('menu-settings').addEventListener('click', function () { fillSettingsForm(); show('screen-settings'); });
+document.getElementById('settings-back').addEventListener('click', function () { renderSavedList(); show('screen-menu'); });
+document.getElementById('dav-save').addEventListener('click', function () {
+  var url = document.getElementById('dav-url').value.trim().replace(/\/?$/, '/');
+  if (!/^https?:\/\//.test(url)) {
+    document.getElementById('dav-hint').textContent = '\u2717 URL must start with http:// or https://';
+    return;
+  }
+  var pollSec = parseInt(document.getElementById('dav-poll').value, 10);
+  if (isNaN(pollSec) || pollSec < 1) pollSec = 5;
+  davSaveCfg({ url: url, user: document.getElementById('dav-user').value.trim(), pass: document.getElementById('dav-pass').value, pollSec: Math.min(pollSec, 300) });
+  renderRemoteList();
+  startPolling();
+  renderSavedList();
+  show('screen-menu');
+  discoverRemote().catch(function () {});
+});
+document.getElementById('dav-test').addEventListener('click', function () {
+  var hint = document.getElementById('dav-hint');
+  var url = document.getElementById('dav-url').value.trim().replace(/\/?$/, '/');
+  if (!/^https?:\/\//.test(url)) { hint.textContent = '\u2717 URL must start with http:// or https://'; return; }
+  hint.textContent = 'Testing\u2026';
+  fetch(url, { method: 'PROPFIND', headers: { Authorization: davAuth({ user: document.getElementById('dav-user').value.trim(), pass: document.getElementById('dav-pass').value }), Depth: '1' } })
+    .then(function (res) {
+      if (res.status === 207 || res.ok) return res.text();
+      throw new Error('HTTP ' + res.status);
+    })
+    .then(function (xml) {
+      var n = (xml.match(/\.json(\.gz)?</g) || []).length;
+      hint.textContent = '\u2713 Connection OK \u00b7 ' + n + ' game file(s) in directory';
+    })
+    .catch(function (e) {
+      hint.textContent = '\u2717 ' + e.message + ' \u2014 check URL, credentials, and that the server sends CORS headers for this app.';
+    });
+});
+function davSaveCfg(cfg) { storage.set(DAV_KEY, JSON.stringify(cfg)); }
+function initSync() {
+  renderRemoteList();
+  if (hasDav()) {
+    startPolling();
+    discoverRemote().catch(function (e) { remoteListMsg('\u26a0 ' + e.message); });
+  }
+}
+
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-21 00:48 UTC';
+  el.textContent = 'Build 2026-12-21 02:41 UTC';
 });
+migrateStorage();
 renderSavedList();
+initSync();
 </script>
 </body>
 </html>
