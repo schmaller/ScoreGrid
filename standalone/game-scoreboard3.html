@@ -260,7 +260,8 @@ var storage = (function () {
   };
 })();
 
-var STORE_KEY = 'game-scoreboard-saves';
+var STORE_KEY = 'game-scoregrid-saves';       /* v2: versioned envelope */
+var LEGACY_STORE_KEY = 'game-scoreboard-saves'; /* v1: bare saves array (pre-sync apps) */
 var STORE_VER_KEY = 'scoregrid-storage-version';
 var STORE_VERSION = 2;
 
@@ -268,19 +269,29 @@ var STORE_VERSION = 2;
    Run once per session via migrateStorage() before any read. */
 var MIGRATIONS = {
   2: function () {
-    /* v1 -> v2: bare saves array wrapped in versioned envelope; save records unchanged */
+    /* v1 -> v2: move the bare saves array from the legacy key into the versioned
+       envelope under the new key; save records unchanged. If nothing exists under
+       the legacy key, preserve whatever is already stored under the new key. */
     var list = [];
     try {
-      var raw = JSON.parse(storage.get(STORE_KEY));
+      var raw = JSON.parse(storage.get(LEGACY_STORE_KEY));
       if (Array.isArray(raw)) list = raw;
     } catch (e) {}
+    if (!list.length) {
+      try {
+        var cur = JSON.parse(storage.get(STORE_KEY));
+        if (cur && cur.v && Array.isArray(cur.saves)) list = cur.saves;
+        else if (Array.isArray(cur)) list = cur;
+      } catch (e) {}
+    }
     storage.set(STORE_KEY, JSON.stringify({ v: 2, saves: list }));
+    storage.del(LEGACY_STORE_KEY);
   }
 };
 
 function migrateStorage() {
   var v = parseInt(storage.get(STORE_VER_KEY), 10);
-  if (isNaN(v)) v = (storage.get(STORE_KEY) !== null) ? 1 : STORE_VERSION; /* existing data = v1, fresh install = current */
+  if (isNaN(v)) v = (storage.get(STORE_KEY) !== null || storage.get(LEGACY_STORE_KEY) !== null) ? 1 : STORE_VERSION; /* existing data = v1, fresh install = current */
   while (v < STORE_VERSION) {
     v++;
     if (MIGRATIONS[v]) { try { MIGRATIONS[v](); } catch (e) {} }
@@ -1018,7 +1029,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-21 02:41 UTC';
+  el.textContent = 'Build 2026-12-21 03:00 UTC';
 });
 migrateStorage();
 renderSavedList();

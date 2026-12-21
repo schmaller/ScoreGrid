@@ -45,30 +45,46 @@ function check(name, cond) {
   if (cond) { console.log('  PASS  ' + name); }
   else { failures++; console.log('  FAIL  ' + name); }
 }
+var SAVE_KEY = 'game-scoregrid-saves';       /* v2 */
+var LEGACY_KEY = 'game-scoreboard-saves';    /* v1 */
+var VER_KEY = 'scoregrid-storage-version';
+function reset() {
+  storage.del(SAVE_KEY);
+  storage.del(LEGACY_KEY);
+  storage.del(VER_KEY);
+}
 
 /* ---- app script + tests share one scope ---- */
 require('vm').runInThisContext(src);
-/* script Init already ran migrateStorage() on empty storage; reset so tests start clean */
-storage.del('game-scoreboard-saves');
-storage.del('scoregrid-storage-version');
+reset(); /* script Init already ran migrateStorage() on empty storage */
 
-console.log('storage migration');
-storage.set('game-scoreboard-saves', JSON.stringify([
+console.log('storage migration v1 (legacy key) -> v2 (new key)');
+storage.set(LEGACY_KEY, JSON.stringify([
   { id: 'sb_1', game: 'skat', players: ['A', 'B', 'C'], rounds: [{ score: 5, states: [1, 0, 2] }], createdAt: 1, updatedAt: 2 }
 ]));
 migrateStorage();
-var env = JSON.parse(storage.get('game-scoreboard-saves'));
-check('v1 -> v2 envelope with unchanged records', env.v === 2 && Array.isArray(env.saves) && env.saves[0].rounds[0].score === 5);
-check('version key set to 2', storage.get('scoregrid-storage-version') === '2');
+var env = JSON.parse(storage.get(SAVE_KEY));
+check('v1 data moved to versioned envelope under new key', env.v === 2 && Array.isArray(env.saves) && env.saves[0].rounds[0].score === 5);
+check('legacy key removed after migration', storage.get(LEGACY_KEY) === null);
+check('version key set to 2', storage.get(VER_KEY) === '2');
 check('loadAll reads envelope', loadAll().length === 1 && loadAll()[0].players.join(',') === 'A,B,C');
 migrateStorage();
-check('migration is idempotent', JSON.parse(storage.get('game-scoreboard-saves')).saves.length === 1);
+check('migration is idempotent', JSON.parse(storage.get(SAVE_KEY)).saves.length === 1);
 saveAll(loadAll());
-check('saveAll writes current envelope', JSON.parse(storage.get('game-scoreboard-saves')).v === 2);
-storage.del('game-scoreboard-saves');
-storage.del('scoregrid-storage-version');
+check('saveAll writes current envelope', JSON.parse(storage.get(SAVE_KEY)).v === 2);
+
+console.log('edge cases');
+reset();
+storage.set(SAVE_KEY, JSON.stringify({ v: 2, saves: [{ id: 'sb_2', game: 'skat', players: ['X'], rounds: [], createdAt: 1, updatedAt: 2 }] }));
 migrateStorage();
-check('fresh install jumps to current version, no data', storage.get('scoregrid-storage-version') === '2' && storage.get('game-scoreboard-saves') === null);
+check('existing v2 data preserved when legacy key absent', JSON.parse(storage.get(SAVE_KEY)).saves[0].id === 'sb_2');
+reset();
+storage.set(SAVE_KEY, JSON.stringify([{ id: 'sb_3', game: 'skat', players: ['Y'], rounds: [], createdAt: 1, updatedAt: 2 }]));
+migrateStorage();
+check('unversioned array under new key also wrapped', JSON.parse(storage.get(SAVE_KEY)).saves[0].id === 'sb_3');
+reset();
+migrateStorage();
+check('fresh install jumps to current version, no data', storage.get(VER_KEY) === '2' && storage.get(SAVE_KEY) === null && storage.get(LEGACY_KEY) === null);
 
 console.log('mergeStates (three-way, round level)');
 function mkRound(states, score) { return { score: score === undefined ? null : score, states: states }; }

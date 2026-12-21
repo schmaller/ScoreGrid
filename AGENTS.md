@@ -31,8 +31,12 @@ No build step, no dependencies, no backend: static files only.
 ## Conventions
 
 - App name is **ScoreGrid** (never "ScoreBoard").
-- The localStorage key `game-scoreboard-saves` must not be renamed (it would
-  orphan users' saved games).
+- localStorage keys are versioned: `game-scoregrid-saves` (v2: envelope
+  `{ v: 2, saves: [...] }`) is the current save key; `game-scoreboard-saves`
+  (v1: bare saves array, used by apps up to the `dev` branch) is legacy and is
+  only read by the v1→v2 migration, which must never drop users' saved games.
+  Never rename keys without an incremental migration step.
+- Version marker key: `scoregrid-storage-version`.
 - Refresh the build timestamp (`Build <date> <time> UTC`) in **both** app files on
   every commit — it is stamped manually at commit-preparation time.
 - There is no build step: validate changes with `node --check` on the extracted
