@@ -33,6 +33,8 @@ No build step, no dependencies, no backend: static files only.
 - App name is **ScoreGrid** (never "ScoreBoard").
 - The localStorage key `game-scoreboard-saves` must not be renamed (it would
   orphan users' saved games).
+- Refresh the build timestamp (`Build <date> <time> UTC`) in **both** app files on
+  every commit — it is stamped manually at commit-preparation time.
 - There is no build step: validate changes with `node --check` on the extracted
   inline script and `sw.js`, and keep `manifest.webmanifest` valid JSON.
 - All data stays client-side (localStorage only, no network calls). Do not
