@@ -10,6 +10,9 @@ Offline-capable PWA to track scores for card and party games.
 - Tap cells to cycle neutral → winner → loser
 - Confirmation dialog before editing completed rounds
 - Auto-save to `localStorage`, multiple saved games with continue/delete
+- **WebDAV sync** (optional): push/pull saved games to your own WebDAV server
+  (Nextcloud, etc.) with automatic three-way merge; see
+  [`docs/webdav-cors.md`](docs/webdav-cors.md) for server-side CORS setup
 
 ## PWA
 
@@ -31,6 +34,8 @@ python3 -m http.server 8000
 ## Structure
 
 - `index.html` – app (HTML/CSS/JS, no dependencies, no build step)
+- `standalone/game-scoreboard3.html` – self-contained single-file canvas version
+- `docs/webdav-cors.md` – WebDAV server setup guide (CORS for Nextcloud/Apache/nginx)
 - `manifest.webmanifest` – web app manifest
 - `sw.js` – service worker
 - `icons/` – app icons (192/512, generated, maskable-safe motif)
