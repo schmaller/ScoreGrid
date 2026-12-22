@@ -25,16 +25,29 @@ No build step, no dependencies, no backend: static files only.
 - `manifest.webmanifest` — web app manifest (name: ScoreGrid)
 - `sw.js` — service worker; bump the `CACHE` version string on every UI change
   so installed clients pick up updates
+- **Cache version tracking:** the counter follows *released* code (merged into
+  `main`), never intermediate feature-branch bumps. Released so far: `v1`–`v5`
+  (current `main`/`dev` = `scoregrid-v5`). A feature branch sets `CACHE` to the
+  next value above the highest released version and keeps it stable while the
+  feature evolves (currently `scoregrid-v6` on `feature/synch`). When the
+  feature is merged to `main`, that value becomes the new released baseline and
+  the next feature continues from there. Intermediate versions that were never
+  merged must not push the counter forward.
 - `icons/` — generated PNG app icons (192/512, maskable-safe motif)
 - `standalone/game-scoreboard3.html` — original single-file canvas version
 
 ## Conventions
 
 - App name is **ScoreGrid** (never "ScoreBoard").
-- The localStorage key `game-scoreboard-saves` must not be renamed (it would
-  orphan users' saved games).
+- localStorage keys are versioned: `game-scoregrid-saves` (v2: envelope
+  `{ v: 2, saves: [...] }`) is the current save key; `game-scoreboard-saves`
+  (v1: bare saves array, used by apps up to the `dev` branch) is legacy and is
+  only read by the v1→v2 migration, which must never drop users' saved games.
+  Never rename keys without an incremental migration step.
+- Version marker key: `scoregrid-storage-version`.
 - Refresh the build timestamp (`Build <date> <time> UTC`) in **both** app files on
-  every commit — it is stamped manually at commit-preparation time.
+  every commit that changes app files — it is stamped manually at
+  commit-preparation time.
 - There is no build step: validate changes with `node --check` on the extracted
   inline script and `sw.js`, and keep `manifest.webmanifest` valid JSON.
 - All data stays client-side (localStorage only, no network calls). Do not
