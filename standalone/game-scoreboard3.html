@@ -512,8 +512,8 @@ function persist() {
     updatedAt: Date.now()
   });
   saveAll(list);
-  var info = document.getElementById('save-info');
-  if (info) info.textContent = '✓ Saved automatically · ' + new Date().toLocaleTimeString();
+  lastSaveTime = Date.now();
+  renderStatus();
   schedulePush();
 }
 
@@ -526,6 +526,7 @@ function continueGame(id) {
   state.rounds = s.rounds || [];
   state.createdAt = s.createdAt;
   if (!state.rounds.length) addRound();
+  lastSaveTime = null; /* fresh open: the line reflects this game's next save */
   openBoard();
 }
 
@@ -536,6 +537,7 @@ function openBoard() {
   clearAllLockTimers(); /* drop timers from a previously open game */
   renderBoard();
   armRoundLocks(); /* rounds that were left consistent lock 5 s from now */
+  renderStatus();
   show('screen-board');
 }
 
@@ -875,10 +877,39 @@ function mergeStates(base, local, remote) {
   }
   return out;
 }
-function setSyncInfo(msg) {
-  var el = document.getElementById('sync-info');
-  if (el) el.textContent = hasDav() ? msg : '';
+/* ================= Unified status line (local save + WebDAV sync) =================
+   One line at the bottom of the board: '<check> Saved <time> · <sync state>'.
+   The sync state shows a check mark while the last successful sync round-trip
+   is within the configured poll interval; afterwards it goes stale until the
+   next success (or shows the last error). */
+var lastSaveTime = null;  /* ms timestamp of the last local save of the open game */
+var lastSyncOk = null;    /* ms timestamp of the last successful sync round-trip */
+var syncBusy = false;     /* a push/pull is currently in flight */
+var syncError = null;     /* last sync error message */
+
+function fmtClock(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+function renderStatus() {
+  var el = document.getElementById('status-line');
+  if (!el) return;
+  var parts = [];
+  if (lastSaveTime) parts.push('✓ Saved ' + fmtClock(lastSaveTime));
+  if (hasDav()) {
+    var s;
+    if (syncBusy) s = 'Syncing…';
+    else if (syncError) s = '⚠ ' + syncError;
+    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ' + fmtClock(lastSyncOk);
+    else if (lastSyncOk) s = 'Last synced ' + fmtClock(lastSyncOk);
+    else s = 'Not synced yet';
+    parts.push(s);
+  }
+  el.textContent = parts.join(' · ');
+}
+/* The stale/fresh boundary moves with time -> refresh the line periodically. */
+setInterval(function () {
+  if (document.getElementById('screen-board').classList.contains('active')) renderStatus();
+}, 1000);
 
 /* --- push (called debounced after every persist) --- */
 function schedulePush() {
@@ -891,9 +922,9 @@ async function pushCurrent() {
   if (!cfg || !state.id) return;
   if (pushInFlight) { pushQueued = true; return; }
   pushInFlight = true;
+  syncBusy = true; syncError = null; renderStatus();
   try {
     for (var attempt = 0; attempt < 2; attempt++) {
-      setSyncInfo('Syncing\u2026');
       var packed = await gzipJson(state);
       var name = state.id + (packed.gz ? '.json.gz' : '.json');
       var headers = { Authorization: davAuth(cfg), 'Content-Type': packed.gz ? 'application/gzip' : 'application/json' };
@@ -904,11 +935,12 @@ async function pushCurrent() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       remoteEtags[state.id] = { etag: res.headers.get('ETag') || (known && known.etag) || null, gz: packed.gz };
       lastSyncedCopy[state.id] = JSON.stringify(state);
-      setSyncInfo('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      lastSyncOk = Date.now(); syncError = null;
       break;
     }
-  } catch (e) { setSyncInfo('Sync failed: ' + e.message); }
-  pushInFlight = false;
+  } catch (e) { syncError = 'Sync failed: ' + e.message; }
+  pushInFlight = false; syncBusy = false;
+  renderStatus();
   if (pushQueued) { pushQueued = false; schedulePush(); }
 }
 
@@ -921,7 +953,11 @@ async function pullAndMerge(cfg) {
   var headers = { Authorization: davAuth(cfg) };
   if (known && known.etag) headers['If-None-Match'] = known.etag;
   var res = await fetch(davUrl(cfg, name), { headers: headers });
-  if (res.status === 304 || res.status === 404) return false; /* unchanged or not yet on server */
+  if (res.status === 304) { /* unchanged: conditional check succeeded -> count as synced */
+    lastSyncOk = Date.now(); syncError = null; renderStatus();
+    return false;
+  }
+  if (res.status === 404) return false; /* not yet on server */
   if (!res.ok) throw new Error('HTTP ' + res.status);
   var etag = res.headers.get('ETag');
   var bytes = new Uint8Array(await res.arrayBuffer());
@@ -942,6 +978,7 @@ async function pullAndMerge(cfg) {
   clearAllLockTimers();
   renderBoard();
   armRoundLocks();
+  lastSyncOk = Date.now(); syncError = null; renderStatus();
   return true;
 }
 
@@ -1005,8 +1042,8 @@ async function loadRemoteGame(g) {
     renderSavedList();
     remoteGames = remoteGames.filter(function (x) { return x.id !== g.id; });
     renderRemoteList();
-    setSyncInfo('Loaded ' + g.id + ' from server');
-  } catch (e) { setSyncInfo('Load failed: ' + e.message); }
+    lastSyncOk = Date.now(); syncError = null; renderStatus();
+  } catch (e) { syncError = 'Load failed: ' + e.message; renderStatus(); }
 }
 function dismissRemote(id) {
   var d = {};
@@ -1029,9 +1066,12 @@ function stopPolling() { if (pullTimer) { clearInterval(pullTimer); pullTimer = 
 async function pollTick() {
   if (document.visibilityState !== 'visible') return;
   var onBoard = document.getElementById('screen-board').classList.contains('active');
+  if (!onBoard || !state.id) return;
+  syncBusy = true; renderStatus();
   try {
-    if (onBoard && state.id) await pullAndMerge();
-  } catch (e) { setSyncInfo('Sync: ' + e.message); }
+    await pullAndMerge();
+  } catch (e) { syncError = 'Sync: ' + e.message; }
+  syncBusy = false; renderStatus();
 }
 
 /* Discovery only on demand: at app start or via the sync icon. */
@@ -1106,7 +1146,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-24 11:54 UTC';
+  el.textContent = 'Build 2026-12-24 14:57 UTC';
 });
 migrateStorage();
 renderSavedList();
