@@ -119,5 +119,51 @@ check('1 s honored', withCfg({ url: 'u', pollSec: 1 }, pollIntervalMs) === 1000)
 check('clamped to 300 s', withCfg({ url: 'u', pollSec: 9999 }, pollIntervalMs) === 300000);
 check('invalid -> default', withCfg({ url: 'u', pollSec: 0 }, pollIntervalMs) === 5000);
 
-console.log(failures ? failures + ' test(s) FAILED' : 'All tests passed');
-process.exit(failures ? 1 : 0);
+console.log('describeGame (remote game info)');
+var dg = describeGame({ game: 'doppelkopf', players: ['Anna', 'Ben', 'Chris', 'Dave'], rounds: [mkRound([1, 1, 2, 2], 5), mkRound([1, 1, 2, 2], 3)], updatedAt: 1766587200000 });
+check('title = game label + player names', dg.title === 'Doppelkopf \u2014 Anna, Ben, Chris, Dave');
+check('meta contains round count', dg.meta.indexOf('2 rounds') >= 0);
+check('meta contains updated time', dg.meta.indexOf('updated') >= 0);
+check('single round singular', describeGame({ game: 'skat', players: ['A', 'B', 'C'], rounds: [mkRound([1, 0, 2], 3)] }).meta === '1 round');
+check('unknown game type -> null', describeGame({ game: 'chess', players: ['A'], rounds: [] }) === null);
+check('missing players -> null', describeGame({ game: 'skat', rounds: [] }) === null);
+
+console.log('round write locking');
+function setupGame(game, rounds) {
+  state.game = game;
+  state.players = game === 'skat' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+  state.rounds = rounds;
+}
+/* --- Doppelkopf: 0 is a valid round score --- */
+setupGame('doppelkopf', [mkRound([1, 1, 2, 2], 0)]);
+check('doppelkopf: score 0 computes (2 vs 2)',
+      JSON.stringify(computeRound(state.rounds[0], 'doppelkopf', 4)) === JSON.stringify([0, 0, 0, 0]));
+check('doppelkopf: score 0 computes (solo 1 vs 3)',
+      JSON.stringify(computeRound({ score: 0, states: [1, 2, 2, 2] }, 'doppelkopf', 4)) === JSON.stringify([0, 0, 0, 0]));
+check('doppelkopf: complete with score 0', isRoundComplete(state.rounds[0]));
+check('doppelkopf: negative score still invalid', !isRoundComplete({ score: -1, states: [1, 1, 2, 2] }));
+check('doppelkopf: missing score invalid', !isRoundComplete({ score: null, states: [1, 1, 2, 2] }));
+/* --- lock semantics --- */
+setupGame('doppelkopf', [mkRound([1, 1, 2, 2], 5), mkRound([0, 0, 0, 0], null)]);
+check('inconsistent round is not locked', !isRoundLocked(state.rounds[1]));
+lockRound(0); /* non-last round: locks, adds nothing */
+check('lockRound locks a consistent round', isRoundLocked(state.rounds[0]));
+check('lockRound on non-last round adds no round', state.rounds.length === 2);
+lockRound(1); /* last round is inconsistent: must not lock or add */
+check('lockRound ignores inconsistent last round', !isRoundLocked(state.rounds[1]) && state.rounds.length === 2);
+/* --- full timer path (shortened delay) --- */
+setupGame('doppelkopf', [mkRound([1, 1, 2, 2], 4)]);
+var realDelay = LOCK_DELAY_MS;
+LOCK_DELAY_MS = 20;
+scheduleLockCheck(0);
+check('scheduleLockCheck arms a timer for a consistent round', !!lockTimers[0]);
+setTimeout(function () {
+  check('timer fires: round locked after idle period', isRoundLocked(state.rounds[0]));
+  check('timer fires: new round auto-added after last round', state.rounds.length === 2 && !isRoundLocked(state.rounds[1]));
+  LOCK_DELAY_MS = realDelay;
+  clearAllLockTimers();
+  console.log(failures ? failures + ' test(s) FAILED' : 'All tests passed');
+  process.exit(failures ? 1 : 0);
+}, 120);
+/* exit happens in the callback above */
+return;

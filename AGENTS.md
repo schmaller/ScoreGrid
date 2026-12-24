@@ -25,14 +25,15 @@ No build step, no dependencies, no backend: static files only.
 - `manifest.webmanifest` — web app manifest (name: ScoreGrid)
 - `sw.js` — service worker; bump the `CACHE` version string on every UI change
   so installed clients pick up updates
-- **Cache version tracking:** the counter follows *released* code (merged into
-  `main`), never intermediate feature-branch bumps. Released so far: `v1`–`v5`
-  (current `main`/`dev` = `scoregrid-v5`). A feature branch sets `CACHE` to the
-  next value above the highest released version and keeps it stable while the
-  feature evolves (currently `scoregrid-v6` on `feature/synch`). When the
-  feature is merged to `main`, that value becomes the new released baseline and
-  the next feature continues from there. Intermediate versions that were never
-  merged must not push the counter forward.
+- **Cache version tracking:** the counter follows *published* code — anything
+  merged into `main` **or `dev`** (both branches are deployed to GitHub Pages,
+  so a push to `dev` publishes as well). Published so far: `v1`–`v5` (via
+  `main`), `v6` (via `dev`, PR #15). A working branch sets `CACHE` to the next
+  value above the highest published version and keeps it stable while the
+  feature evolves (currently `scoregrid-v7` on `mistral-ai-dev`). When the
+  feature is merged to `dev`/`main`, that value becomes the new published
+  baseline and the next feature continues from there. Intermediate versions
+  that were never merged must not push the counter forward.
 - `icons/` — generated PNG app icons (192/512, maskable-safe motif)
 - `standalone/game-scoreboard3.html` — original single-file canvas version
 

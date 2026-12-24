@@ -234,6 +234,7 @@
 <script>
 'use strict';
 
+
 /* ================= Storage (localStorage, with in-memory fallback) ================= */
 var storage = (function () {
   var mem = {};
@@ -456,7 +457,7 @@ function computeRound(round, game, nPlayers) {
     return res;
   }
   if (game === 'doppelkopf') {
-    if (!round.score || round.score <= 0) return null;
+    if (round.score === null || round.score === undefined || round.score < 0) return null;
     var v = round.score;
     if (winners.length === 2 && losers.length === 2) {
       for (i = 0; i < nPlayers; i++) res.push(0);
@@ -511,8 +512,8 @@ function persist() {
     updatedAt: Date.now()
   });
   saveAll(list);
-  var info = document.getElementById('save-info');
-  if (info) info.textContent = '✓ Saved automatically · ' + new Date().toLocaleTimeString();
+  lastSaveTime = Date.now();
+  renderStatus();
   schedulePush();
 }
 
@@ -525,6 +526,7 @@ function continueGame(id) {
   state.rounds = s.rounds || [];
   state.createdAt = s.createdAt;
   if (!state.rounds.length) addRound();
+  lastSaveTime = null; /* fresh open: the line reflects this game's next save */
   openBoard();
 }
 
@@ -532,7 +534,10 @@ function openBoard() {
   var g = GAMES[state.game];
   document.getElementById('board-title').textContent = g.label;
   document.getElementById('legend-tap').style.display = g.hasRoundScore ? 'inline' : 'none';
+  clearAllLockTimers(); /* drop timers from a previously open game */
   renderBoard();
+  armRoundLocks(); /* rounds that were left consistent lock 5 s from now */
+  renderStatus();
   show('screen-board');
 }
 
@@ -555,7 +560,7 @@ function renderBoard() {
         var txt = vals ? vals[pi] : '·';
         html += '<td class="' + cls + '" data-r="' + ri + '" data-p="' + pi + '">' + txt + '</td>';
       });
-      html += '<td class="rs"><input type="number" inputmode="numeric" min="1" max="999" ' +
+      html += '<td class="rs"><input type="number" inputmode="numeric" min="0" max="999" ' +
         'value="' + (r.score === null || r.score === undefined ? '' : r.score) + '" data-r="' + ri + '" /></td>';
     } else {
       var vals = (r.scores || state.players.map(function () { return null; }));
@@ -584,6 +589,7 @@ function renderBoard() {
       var ri = +td.getAttribute('data-r'), pi = +td.getAttribute('data-p');
       confirmEditRound(ri, function () {
         state.rounds[ri].states[pi] = triCycle(state.rounds[ri].states[pi]);
+        scheduleLockCheck(ri);
         persist();
         renderBoard();
       });
@@ -592,7 +598,7 @@ function renderBoard() {
   tbl.querySelectorAll('td.rs input').forEach(function (inp) {
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+      if (isRoundLocked(state.rounds[ri])) {
         if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
         confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
@@ -601,7 +607,8 @@ function renderBoard() {
     inp.addEventListener('input', function () {
       var ri = +inp.getAttribute('data-r');
       var v = parseInt(inp.value, 10);
-      state.rounds[ri].score = (isNaN(v) || v <= 0) ? null : Math.min(v, 999);
+      state.rounds[ri].score = (isNaN(v) || v < 0) ? null : Math.min(v, 999);
+      scheduleLockCheck(ri);
       persist();
       renderScoresOnly();
     });
@@ -610,7 +617,7 @@ function renderBoard() {
     inp.addEventListener('click', function (e) { e.stopPropagation(); });
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+      if (isRoundLocked(state.rounds[ri])) {
         if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
         confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
@@ -621,6 +628,7 @@ function renderBoard() {
       if (!state.rounds[ri].scores) state.rounds[ri].scores = state.players.map(function () { return null; });
       var v = parseInt(inp.value, 10);
       state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
+      scheduleLockCheck(ri);
       persist();
       renderTotalsOnly();
     });
@@ -630,6 +638,7 @@ function renderBoard() {
       state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
       // auto winner/loser for minigolf: lowest = winner, highest = loser within completed round
       autoMarkMinigolf(ri);
+      scheduleLockCheck(ri);
       persist();
       renderBoard();
     });
@@ -685,7 +694,7 @@ function updateHint() {
   }
 }
 
-/* Completion check for a round (used by auto-add and edit confirmation) */
+/* Consistency check for a round (used by the write lock). */
 function isRoundComplete(r) {
   var g = GAMES[state.game];
   if (g.hasRoundScore) {
@@ -694,9 +703,77 @@ function isRoundComplete(r) {
     var validStates =
       (state.game === 'skat') ? (w > 0 || l > 0) :
       (state.game === 'doppelkopf') ? ((w === 2 && l === 2) || (w === 1 && l === 3) || (w === 3 && l === 1)) : false;
-    return validStates && r.score !== null && r.score > 0;
+    return validStates && r.score !== null && r.score !== undefined && r.score >= 0;
   }
   return !!(r.scores && r.scores.every(function (v) { return v !== null; }));
+}
+
+/* ================= Round write locking =================
+   A round is locked when the user has entered consistent data for it
+   (isRoundComplete) and no further input happened for 5 seconds. On locking,
+   a new empty round is added automatically if the locked round is the last
+   one. Every cell edit of a locked round must be confirmed by the user.
+   The locked flag is part of the round object and therefore persisted and
+   synced with the game data. */
+var LOCK_DELAY_MS = 5000;
+var lockTimers = {};  /* round index -> timeout id */
+
+function isRoundLocked(r) { return !!(r && r.locked); }
+
+function clearAllLockTimers() {
+  Object.keys(lockTimers).forEach(function (k) {
+    if (lockTimers[k]) { clearTimeout(lockTimers[k]); lockTimers[k] = null; }
+  });
+}
+
+/* (Re)arm the 5 s lock timer for one round. Call after every input into the
+   round; an inconsistent round never locks. */
+function scheduleLockCheck(ri) {
+  if (lockTimers[ri]) { clearTimeout(lockTimers[ri]); lockTimers[ri] = null; }
+  var r = state.rounds[ri];
+  if (!r || !isRoundComplete(r)) return;
+  lockTimers[ri] = setTimeout(function () {
+    lockTimers[ri] = null;
+    lockRound(ri);
+  }, LOCK_DELAY_MS);
+}
+
+/* Arm lock timers for all unlocked rounds that already hold consistent data
+   (e.g. after loading a saved game whose last entries were made >5 s ago). */
+function armRoundLocks() {
+  state.rounds.forEach(function (r, ri) {
+    if (!r.locked) scheduleLockCheck(ri);
+  });
+}
+
+function lockRound(ri) {
+  var r = state.rounds[ri];
+  if (!r || !isRoundComplete(r)) return; /* data changed since arming -> stay unlocked */
+  var wasLast = (ri === state.rounds.length - 1);
+  var changed = false;
+  if (!r.locked) { r.locked = true; changed = true; }
+  if (wasLast) {
+    /* the locked round is the last one -> append a new empty round */
+    addRound();
+    changed = true;
+  }
+  if (!changed) return;
+  persist();
+  if (wasLast && document.getElementById('screen-board').classList.contains('active')) {
+    renderBoard();
+    scrollRoundIntoView(state.rounds.length - 1);
+  }
+}
+
+/* Scroll the table area (if needed) so the given round row is visible. */
+function scrollRoundIntoView(ri) {
+  var tbl = document.getElementById('board-table');
+  if (!tbl) return;
+  var rows = tbl.querySelectorAll('tbody tr');
+  var tr = rows && rows[ri];
+  if (!tr || !tr.scrollIntoView) return;
+  try { tr.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  catch (e) { tr.scrollIntoView(); }
 }
 
 /* ================= Confirm dialogs (edit completed rounds, delete saved games) ================= */
@@ -712,11 +789,11 @@ function askConfirm(text, okLabel, onOk) {
 }
 
 function confirmEditRound(ri, action) {
-  if (ri === state.rounds.length - 1 || !isRoundComplete(state.rounds[ri])) {
+  if (!isRoundLocked(state.rounds[ri])) {
     action();
     return;
   }
-  askConfirm('Round ' + (ri + 1) + ' is already completed. Do you want to edit it?', 'Edit round', action);
+  askConfirm('Round ' + (ri + 1) + ' is locked. Do you want to edit it?', 'Edit round', action);
 }
 document.getElementById('modal-ok').addEventListener('click', function () {
   modal.classList.remove('open');
@@ -739,9 +816,9 @@ document.getElementById('btn-add-row').addEventListener('click', function () {
   addRound();
   persist();
   renderBoard();
+  scrollRoundIntoView(state.rounds.length - 1);
   var tbl = document.getElementById('board-table');
   tbl.scrollLeft = 0;
-  window.scrollTo(0, document.body.scrollHeight);
 });
 document.getElementById('board-menu').addEventListener('click', function () {
   renderSavedList();
@@ -800,10 +877,39 @@ function mergeStates(base, local, remote) {
   }
   return out;
 }
-function setSyncInfo(msg) {
-  var el = document.getElementById('sync-info');
-  if (el) el.textContent = hasDav() ? msg : '';
+/* ================= Unified status line (local save + WebDAV sync) =================
+   One line at the bottom of the board: '<check> Saved <time> · <sync state>'.
+   The sync state shows a check mark while the last successful sync round-trip
+   is within the configured poll interval; afterwards it goes stale until the
+   next success (or shows the last error). */
+var lastSaveTime = null;  /* ms timestamp of the last local save of the open game */
+var lastSyncOk = null;    /* ms timestamp of the last successful sync round-trip */
+var syncBusy = false;     /* a push/pull is currently in flight */
+var syncError = null;     /* last sync error message */
+
+function fmtClock(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+function renderStatus() {
+  var el = document.getElementById('status-line');
+  if (!el) return;
+  var parts = [];
+  if (lastSaveTime) parts.push('✓ Saved ' + fmtClock(lastSaveTime));
+  if (hasDav()) {
+    var s;
+    if (syncBusy) s = 'Syncing…';
+    else if (syncError) s = '⚠ ' + syncError;
+    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ' + fmtClock(lastSyncOk);
+    else if (lastSyncOk) s = 'Last synced ' + fmtClock(lastSyncOk);
+    else s = 'Not synced yet';
+    parts.push(s);
+  }
+  el.textContent = parts.join(' · ');
+}
+/* The stale/fresh boundary moves with time -> refresh the line periodically. */
+setInterval(function () {
+  if (document.getElementById('screen-board').classList.contains('active')) renderStatus();
+}, 1000);
 
 /* --- push (called debounced after every persist) --- */
 function schedulePush() {
@@ -816,9 +922,9 @@ async function pushCurrent() {
   if (!cfg || !state.id) return;
   if (pushInFlight) { pushQueued = true; return; }
   pushInFlight = true;
+  syncBusy = true; syncError = null; renderStatus();
   try {
     for (var attempt = 0; attempt < 2; attempt++) {
-      setSyncInfo('Syncing\u2026');
       var packed = await gzipJson(state);
       var name = state.id + (packed.gz ? '.json.gz' : '.json');
       var headers = { Authorization: davAuth(cfg), 'Content-Type': packed.gz ? 'application/gzip' : 'application/json' };
@@ -829,11 +935,12 @@ async function pushCurrent() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       remoteEtags[state.id] = { etag: res.headers.get('ETag') || (known && known.etag) || null, gz: packed.gz };
       lastSyncedCopy[state.id] = JSON.stringify(state);
-      setSyncInfo('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      lastSyncOk = Date.now(); syncError = null;
       break;
     }
-  } catch (e) { setSyncInfo('Sync failed: ' + e.message); }
-  pushInFlight = false;
+  } catch (e) { syncError = 'Sync failed: ' + e.message; }
+  pushInFlight = false; syncBusy = false;
+  renderStatus();
   if (pushQueued) { pushQueued = false; schedulePush(); }
 }
 
@@ -846,7 +953,11 @@ async function pullAndMerge(cfg) {
   var headers = { Authorization: davAuth(cfg) };
   if (known && known.etag) headers['If-None-Match'] = known.etag;
   var res = await fetch(davUrl(cfg, name), { headers: headers });
-  if (res.status === 304 || res.status === 404) return false; /* unchanged or not yet on server */
+  if (res.status === 304) { /* unchanged: conditional check succeeded -> count as synced */
+    lastSyncOk = Date.now(); syncError = null; renderStatus();
+    return false;
+  }
+  if (res.status === 404) return false; /* not yet on server */
   if (!res.ok) throw new Error('HTTP ' + res.status);
   var etag = res.headers.get('ETag');
   var bytes = new Uint8Array(await res.arrayBuffer());
@@ -864,7 +975,10 @@ async function pullAndMerge(cfg) {
   lastSyncedCopy[state.id] = JSON.stringify(state);
   remoteEtags[state.id] = { etag: etag, gz: gz };
   persist();
+  clearAllLockTimers();
   renderBoard();
+  armRoundLocks();
+  lastSyncOk = Date.now(); syncError = null; renderStatus();
   return true;
 }
 
@@ -884,56 +998,117 @@ async function discoverRemote() {
   }
   var locals = {};
   loadAll().forEach(function (s) { locals[s.id] = true; });
-  var dismissed = {};
-  try { dismissed = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  var dismissed = readDismissed();
   remoteGames = Object.keys(found).filter(function (id) { return !locals[id] && !dismissed[id]; })
-    .map(function (id) { return { id: id, gz: found[id] }; });
+    .map(function (id) { return { id: id, gz: found[id], info: null }; });
+  renderRemoteList();          /* ids immediately, details follow */
+  await enrichRemoteGames(cfg); /* pre-parse every game file on the server */
   renderRemoteList();
+}
+
+function readDismissed() {
+  try { return JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) { return {}; }
+}
+
+/* Fetch and parse one game state file from the server. */
+async function fetchRemoteGame(cfg, id, gz) {
+  var res = await fetch(davUrl(cfg, id + (gz ? '.json.gz' : '.json')), { headers: { Authorization: davAuth(cfg) } });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  var bytes = new Uint8Array(await res.arrayBuffer());
+  return { st: normalizeState(JSON.parse(await ungzipAny(bytes, gz))), etag: res.headers.get('ETag') };
+}
+
+/* Pure: human-readable description of a parsed game state (title + meta line). */
+function describeGame(st) {
+  if (!st || !GAMES[st.game] || !st.players || !st.players.length) return null;
+  var rounds = (st.rounds || []).length;
+  var meta = rounds + (rounds === 1 ? ' round' : ' rounds');
+  if (st.updatedAt) {
+    var d = new Date(st.updatedAt);
+    if (!isNaN(d.getTime())) meta += ' \u00b7 updated ' + d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+  return { title: GAMES[st.game].label + ' \u2014 ' + st.players.join(', '), meta: meta };
+}
+
+/* Pre-parse all discovered remote game files so the list can show game info
+   instead of bare file names. Failures fall back to the file name. */
+async function enrichRemoteGames(cfg) {
+  for (var i = 0; i < remoteGames.length; i++) {
+    var g = remoteGames[i];
+    if (g.info) continue;
+    try { g.info = describeGame((await fetchRemoteGame(cfg, g.id, g.gz)).st); }
+    catch (e) { g.info = null; }
+    renderRemoteList();
+  }
 }
 function renderRemoteList() {
   var el = document.getElementById('remote-list');
   if (!el) return;
   if (!hasDav()) { el.innerHTML = '<div class="empty">Sync not configured</div>'; return; }
-  if (!remoteGames.length) { el.innerHTML = '<div class="empty">No new games on server</div>'; return; }
   el.innerHTML = '';
-  remoteGames.forEach(function (g) {
-    var item = document.createElement('div');
-    item.className = 'saved-item';
-    var info = document.createElement('div'); info.className = 'info';
-    var nm = document.createElement('div'); nm.className = 'name'; nm.textContent = g.id;
-    var meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = 'New on server \u00b7 tap Load';
-    info.appendChild(nm); info.appendChild(meta);
-    var load = document.createElement('button'); load.className = 'btn small'; load.textContent = 'Load';
-    load.addEventListener('click', function (e) { e.stopPropagation(); loadRemoteGame(g); });
-    var del = document.createElement('button'); del.className = 'del'; del.textContent = '\u2715'; del.title = 'Ignore';
-    del.addEventListener('click', function (e) { e.stopPropagation(); dismissRemote(g.id); });
-    item.appendChild(info); item.appendChild(load); item.appendChild(del);
-    el.appendChild(item);
-  });
+  if (!remoteGames.length) {
+    var empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'No new games on server';
+    el.appendChild(empty);
+  } else {
+    remoteGames.forEach(function (g) {
+      var item = document.createElement('div');
+      item.className = 'saved-item';
+      var info = document.createElement('div'); info.className = 'info';
+      var nm = document.createElement('div'); nm.className = 'name';
+      var meta = document.createElement('div'); meta.className = 'meta';
+      if (g.info) {
+        nm.textContent = g.info.title;
+        meta.textContent = g.info.meta + ' \u00b7 tap Load';
+      } else {
+        nm.textContent = g.id;
+        meta.textContent = 'New on server \u00b7 tap Load';
+      }
+      info.appendChild(nm); info.appendChild(meta);
+      var load = document.createElement('button'); load.className = 'btn small'; load.textContent = 'Load';
+      load.addEventListener('click', function (e) { e.stopPropagation(); loadRemoteGame(g); });
+      var del = document.createElement('button'); del.className = 'del'; del.textContent = '\u2715'; del.title = 'Ignore';
+      del.addEventListener('click', function (e) { e.stopPropagation(); dismissRemote(g.id); });
+      item.appendChild(info); item.appendChild(load); item.appendChild(del);
+      el.appendChild(item);
+    });
+  }
+  /* Restore button: clear the ignore list so dismissed games are offered again. */
+  var nDis = Object.keys(readDismissed()).length;
+  if (nDis) {
+    var clr = document.createElement('button');
+    clr.className = 'btn small';
+    clr.style.margin = '10px 0 0';
+    clr.textContent = 'Show ' + nDis + ' ignored game' + (nDis === 1 ? '' : 's');
+    clr.addEventListener('click', function () {
+      storage.del(DAV_DISMISS_KEY);
+      remoteListMsg('Checking server\u2026');
+      discoverRemote().catch(function (e) { remoteListMsg('\u26a0 ' + e.message); });
+    });
+    el.appendChild(clr);
+  }
 }
 async function loadRemoteGame(g) {
   var cfg = davSettings();
   if (!cfg) return;
   try {
-    var res = await fetch(davUrl(cfg, g.id + (g.gz ? '.json.gz' : '.json')), { headers: { Authorization: davAuth(cfg) } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    var bytes = new Uint8Array(await res.arrayBuffer());
-    var st = normalizeState(JSON.parse(await ungzipAny(bytes, g.gz)));
+    var r = await fetchRemoteGame(cfg, g.id, g.gz);
+    var st = r.st;
     st.id = g.id;
     lastSyncedCopy[g.id] = JSON.stringify(st);
-    remoteEtags[g.id] = { etag: res.headers.get('ETag'), gz: g.gz };
+    remoteEtags[g.id] = { etag: r.etag, gz: g.gz };
     var all = loadAll().filter(function (x) { return x.id !== g.id; });
     all.push(st);
     saveAll(all);
     renderSavedList();
     remoteGames = remoteGames.filter(function (x) { return x.id !== g.id; });
     renderRemoteList();
-    setSyncInfo('Loaded ' + g.id + ' from server');
-  } catch (e) { setSyncInfo('Load failed: ' + e.message); }
+    lastSyncOk = Date.now(); syncError = null; renderStatus();
+  } catch (e) { syncError = 'Load failed: ' + e.message; renderStatus(); }
 }
 function dismissRemote(id) {
-  var d = {};
-  try { d = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  var d = readDismissed();
   d[id] = true;
   storage.set(DAV_DISMISS_KEY, JSON.stringify(d));
   remoteGames = remoteGames.filter(function (x) { return x.id !== id; });
@@ -952,9 +1127,12 @@ function stopPolling() { if (pullTimer) { clearInterval(pullTimer); pullTimer = 
 async function pollTick() {
   if (document.visibilityState !== 'visible') return;
   var onBoard = document.getElementById('screen-board').classList.contains('active');
+  if (!onBoard || !state.id) return;
+  syncBusy = true; renderStatus();
   try {
-    if (onBoard && state.id) await pullAndMerge();
-  } catch (e) { setSyncInfo('Sync: ' + e.message); }
+    await pullAndMerge();
+  } catch (e) { syncError = 'Sync: ' + e.message; }
+  syncBusy = false; renderStatus();
 }
 
 /* Discovery only on demand: at app start or via the sync icon. */
@@ -1029,7 +1207,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-21 03:12 UTC';
+  el.textContent = 'Build 2026-12-24 15:03 UTC';
 });
 migrateStorage();
 renderSavedList();

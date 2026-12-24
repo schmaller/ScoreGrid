@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE = 'scoregrid-v6';
+var CACHE = 'scoregrid-v7';
 var ASSETS = [
   './',
   './index.html',
