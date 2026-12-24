@@ -234,6 +234,7 @@
 <script>
 'use strict';
 
+
 /* ================= Storage (localStorage, with in-memory fallback) ================= */
 var storage = (function () {
   var mem = {};
@@ -456,7 +457,7 @@ function computeRound(round, game, nPlayers) {
     return res;
   }
   if (game === 'doppelkopf') {
-    if (!round.score || round.score <= 0) return null;
+    if (round.score === null || round.score === undefined || round.score < 0) return null;
     var v = round.score;
     if (winners.length === 2 && losers.length === 2) {
       for (i = 0; i < nPlayers; i++) res.push(0);
@@ -532,7 +533,9 @@ function openBoard() {
   var g = GAMES[state.game];
   document.getElementById('board-title').textContent = g.label;
   document.getElementById('legend-tap').style.display = g.hasRoundScore ? 'inline' : 'none';
+  clearAllLockTimers(); /* drop timers from a previously open game */
   renderBoard();
+  armRoundLocks(); /* rounds that were left consistent lock 5 s from now */
   show('screen-board');
 }
 
@@ -555,7 +558,7 @@ function renderBoard() {
         var txt = vals ? vals[pi] : '·';
         html += '<td class="' + cls + '" data-r="' + ri + '" data-p="' + pi + '">' + txt + '</td>';
       });
-      html += '<td class="rs"><input type="number" inputmode="numeric" min="1" max="999" ' +
+      html += '<td class="rs"><input type="number" inputmode="numeric" min="0" max="999" ' +
         'value="' + (r.score === null || r.score === undefined ? '' : r.score) + '" data-r="' + ri + '" /></td>';
     } else {
       var vals = (r.scores || state.players.map(function () { return null; }));
@@ -584,6 +587,7 @@ function renderBoard() {
       var ri = +td.getAttribute('data-r'), pi = +td.getAttribute('data-p');
       confirmEditRound(ri, function () {
         state.rounds[ri].states[pi] = triCycle(state.rounds[ri].states[pi]);
+        scheduleLockCheck(ri);
         persist();
         renderBoard();
       });
@@ -592,7 +596,7 @@ function renderBoard() {
   tbl.querySelectorAll('td.rs input').forEach(function (inp) {
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+      if (isRoundLocked(state.rounds[ri])) {
         if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
         confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
@@ -601,7 +605,8 @@ function renderBoard() {
     inp.addEventListener('input', function () {
       var ri = +inp.getAttribute('data-r');
       var v = parseInt(inp.value, 10);
-      state.rounds[ri].score = (isNaN(v) || v <= 0) ? null : Math.min(v, 999);
+      state.rounds[ri].score = (isNaN(v) || v < 0) ? null : Math.min(v, 999);
+      scheduleLockCheck(ri);
       persist();
       renderScoresOnly();
     });
@@ -610,7 +615,7 @@ function renderBoard() {
     inp.addEventListener('click', function (e) { e.stopPropagation(); });
     inp.addEventListener('focus', function () {
       var ri = +inp.getAttribute('data-r');
-      if (ri !== state.rounds.length - 1 && isRoundComplete(state.rounds[ri])) {
+      if (isRoundLocked(state.rounds[ri])) {
         if (focusAllowed === ri) { focusAllowed = null; return; }
         inp.blur();
         confirmEditRound(ri, function () { focusAllowed = ri; inp.focus(); });
@@ -621,6 +626,7 @@ function renderBoard() {
       if (!state.rounds[ri].scores) state.rounds[ri].scores = state.players.map(function () { return null; });
       var v = parseInt(inp.value, 10);
       state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
+      scheduleLockCheck(ri);
       persist();
       renderTotalsOnly();
     });
@@ -630,6 +636,7 @@ function renderBoard() {
       state.rounds[ri].scores[pi] = isNaN(v) ? null : v;
       // auto winner/loser for minigolf: lowest = winner, highest = loser within completed round
       autoMarkMinigolf(ri);
+      scheduleLockCheck(ri);
       persist();
       renderBoard();
     });
@@ -685,7 +692,7 @@ function updateHint() {
   }
 }
 
-/* Completion check for a round (used by auto-add and edit confirmation) */
+/* Consistency check for a round (used by the write lock). */
 function isRoundComplete(r) {
   var g = GAMES[state.game];
   if (g.hasRoundScore) {
@@ -694,9 +701,77 @@ function isRoundComplete(r) {
     var validStates =
       (state.game === 'skat') ? (w > 0 || l > 0) :
       (state.game === 'doppelkopf') ? ((w === 2 && l === 2) || (w === 1 && l === 3) || (w === 3 && l === 1)) : false;
-    return validStates && r.score !== null && r.score > 0;
+    return validStates && r.score !== null && r.score !== undefined && r.score >= 0;
   }
   return !!(r.scores && r.scores.every(function (v) { return v !== null; }));
+}
+
+/* ================= Round write locking =================
+   A round is locked when the user has entered consistent data for it
+   (isRoundComplete) and no further input happened for 5 seconds. On locking,
+   a new empty round is added automatically if the locked round is the last
+   one. Every cell edit of a locked round must be confirmed by the user.
+   The locked flag is part of the round object and therefore persisted and
+   synced with the game data. */
+var LOCK_DELAY_MS = 5000;
+var lockTimers = {};  /* round index -> timeout id */
+
+function isRoundLocked(r) { return !!(r && r.locked); }
+
+function clearAllLockTimers() {
+  Object.keys(lockTimers).forEach(function (k) {
+    if (lockTimers[k]) { clearTimeout(lockTimers[k]); lockTimers[k] = null; }
+  });
+}
+
+/* (Re)arm the 5 s lock timer for one round. Call after every input into the
+   round; an inconsistent round never locks. */
+function scheduleLockCheck(ri) {
+  if (lockTimers[ri]) { clearTimeout(lockTimers[ri]); lockTimers[ri] = null; }
+  var r = state.rounds[ri];
+  if (!r || !isRoundComplete(r)) return;
+  lockTimers[ri] = setTimeout(function () {
+    lockTimers[ri] = null;
+    lockRound(ri);
+  }, LOCK_DELAY_MS);
+}
+
+/* Arm lock timers for all unlocked rounds that already hold consistent data
+   (e.g. after loading a saved game whose last entries were made >5 s ago). */
+function armRoundLocks() {
+  state.rounds.forEach(function (r, ri) {
+    if (!r.locked) scheduleLockCheck(ri);
+  });
+}
+
+function lockRound(ri) {
+  var r = state.rounds[ri];
+  if (!r || !isRoundComplete(r)) return; /* data changed since arming -> stay unlocked */
+  var wasLast = (ri === state.rounds.length - 1);
+  var changed = false;
+  if (!r.locked) { r.locked = true; changed = true; }
+  if (wasLast) {
+    /* the locked round is the last one -> append a new empty round */
+    addRound();
+    changed = true;
+  }
+  if (!changed) return;
+  persist();
+  if (wasLast && document.getElementById('screen-board').classList.contains('active')) {
+    renderBoard();
+    scrollRoundIntoView(state.rounds.length - 1);
+  }
+}
+
+/* Scroll the table area (if needed) so the given round row is visible. */
+function scrollRoundIntoView(ri) {
+  var tbl = document.getElementById('board-table');
+  if (!tbl) return;
+  var rows = tbl.querySelectorAll('tbody tr');
+  var tr = rows && rows[ri];
+  if (!tr || !tr.scrollIntoView) return;
+  try { tr.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  catch (e) { tr.scrollIntoView(); }
 }
 
 /* ================= Confirm dialogs (edit completed rounds, delete saved games) ================= */
@@ -712,11 +787,11 @@ function askConfirm(text, okLabel, onOk) {
 }
 
 function confirmEditRound(ri, action) {
-  if (ri === state.rounds.length - 1 || !isRoundComplete(state.rounds[ri])) {
+  if (!isRoundLocked(state.rounds[ri])) {
     action();
     return;
   }
-  askConfirm('Round ' + (ri + 1) + ' is already completed. Do you want to edit it?', 'Edit round', action);
+  askConfirm('Round ' + (ri + 1) + ' is locked. Do you want to edit it?', 'Edit round', action);
 }
 document.getElementById('modal-ok').addEventListener('click', function () {
   modal.classList.remove('open');
@@ -739,9 +814,9 @@ document.getElementById('btn-add-row').addEventListener('click', function () {
   addRound();
   persist();
   renderBoard();
+  scrollRoundIntoView(state.rounds.length - 1);
   var tbl = document.getElementById('board-table');
   tbl.scrollLeft = 0;
-  window.scrollTo(0, document.body.scrollHeight);
 });
 document.getElementById('board-menu').addEventListener('click', function () {
   renderSavedList();
@@ -864,7 +939,9 @@ async function pullAndMerge(cfg) {
   lastSyncedCopy[state.id] = JSON.stringify(state);
   remoteEtags[state.id] = { etag: etag, gz: gz };
   persist();
+  clearAllLockTimers();
   renderBoard();
+  armRoundLocks();
   return true;
 }
 
@@ -1029,7 +1106,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-21 03:12 UTC';
+  el.textContent = 'Build 2026-12-24 11:54 UTC';
 });
 migrateStorage();
 renderSavedList();
