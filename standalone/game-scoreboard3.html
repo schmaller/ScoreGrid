@@ -998,44 +998,106 @@ async function discoverRemote() {
   }
   var locals = {};
   loadAll().forEach(function (s) { locals[s.id] = true; });
-  var dismissed = {};
-  try { dismissed = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  var dismissed = readDismissed();
   remoteGames = Object.keys(found).filter(function (id) { return !locals[id] && !dismissed[id]; })
-    .map(function (id) { return { id: id, gz: found[id] }; });
+    .map(function (id) { return { id: id, gz: found[id], info: null }; });
+  renderRemoteList();          /* ids immediately, details follow */
+  await enrichRemoteGames(cfg); /* pre-parse every game file on the server */
   renderRemoteList();
+}
+
+function readDismissed() {
+  try { return JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) { return {}; }
+}
+
+/* Fetch and parse one game state file from the server. */
+async function fetchRemoteGame(cfg, id, gz) {
+  var res = await fetch(davUrl(cfg, id + (gz ? '.json.gz' : '.json')), { headers: { Authorization: davAuth(cfg) } });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  var bytes = new Uint8Array(await res.arrayBuffer());
+  return { st: normalizeState(JSON.parse(await ungzipAny(bytes, gz))), etag: res.headers.get('ETag') };
+}
+
+/* Pure: human-readable description of a parsed game state (title + meta line). */
+function describeGame(st) {
+  if (!st || !GAMES[st.game] || !st.players || !st.players.length) return null;
+  var rounds = (st.rounds || []).length;
+  var meta = rounds + (rounds === 1 ? ' round' : ' rounds');
+  if (st.updatedAt) {
+    var d = new Date(st.updatedAt);
+    if (!isNaN(d.getTime())) meta += ' \u00b7 updated ' + d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+  return { title: GAMES[st.game].label + ' \u2014 ' + st.players.join(', '), meta: meta };
+}
+
+/* Pre-parse all discovered remote game files so the list can show game info
+   instead of bare file names. Failures fall back to the file name. */
+async function enrichRemoteGames(cfg) {
+  for (var i = 0; i < remoteGames.length; i++) {
+    var g = remoteGames[i];
+    if (g.info) continue;
+    try { g.info = describeGame((await fetchRemoteGame(cfg, g.id, g.gz)).st); }
+    catch (e) { g.info = null; }
+    renderRemoteList();
+  }
 }
 function renderRemoteList() {
   var el = document.getElementById('remote-list');
   if (!el) return;
   if (!hasDav()) { el.innerHTML = '<div class="empty">Sync not configured</div>'; return; }
-  if (!remoteGames.length) { el.innerHTML = '<div class="empty">No new games on server</div>'; return; }
   el.innerHTML = '';
-  remoteGames.forEach(function (g) {
-    var item = document.createElement('div');
-    item.className = 'saved-item';
-    var info = document.createElement('div'); info.className = 'info';
-    var nm = document.createElement('div'); nm.className = 'name'; nm.textContent = g.id;
-    var meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = 'New on server \u00b7 tap Load';
-    info.appendChild(nm); info.appendChild(meta);
-    var load = document.createElement('button'); load.className = 'btn small'; load.textContent = 'Load';
-    load.addEventListener('click', function (e) { e.stopPropagation(); loadRemoteGame(g); });
-    var del = document.createElement('button'); del.className = 'del'; del.textContent = '\u2715'; del.title = 'Ignore';
-    del.addEventListener('click', function (e) { e.stopPropagation(); dismissRemote(g.id); });
-    item.appendChild(info); item.appendChild(load); item.appendChild(del);
-    el.appendChild(item);
-  });
+  if (!remoteGames.length) {
+    var empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'No new games on server';
+    el.appendChild(empty);
+  } else {
+    remoteGames.forEach(function (g) {
+      var item = document.createElement('div');
+      item.className = 'saved-item';
+      var info = document.createElement('div'); info.className = 'info';
+      var nm = document.createElement('div'); nm.className = 'name';
+      var meta = document.createElement('div'); meta.className = 'meta';
+      if (g.info) {
+        nm.textContent = g.info.title;
+        meta.textContent = g.info.meta + ' \u00b7 tap Load';
+      } else {
+        nm.textContent = g.id;
+        meta.textContent = 'New on server \u00b7 tap Load';
+      }
+      info.appendChild(nm); info.appendChild(meta);
+      var load = document.createElement('button'); load.className = 'btn small'; load.textContent = 'Load';
+      load.addEventListener('click', function (e) { e.stopPropagation(); loadRemoteGame(g); });
+      var del = document.createElement('button'); del.className = 'del'; del.textContent = '\u2715'; del.title = 'Ignore';
+      del.addEventListener('click', function (e) { e.stopPropagation(); dismissRemote(g.id); });
+      item.appendChild(info); item.appendChild(load); item.appendChild(del);
+      el.appendChild(item);
+    });
+  }
+  /* Restore button: clear the ignore list so dismissed games are offered again. */
+  var nDis = Object.keys(readDismissed()).length;
+  if (nDis) {
+    var clr = document.createElement('button');
+    clr.className = 'btn small';
+    clr.style.margin = '10px 0 0';
+    clr.textContent = 'Show ' + nDis + ' ignored game' + (nDis === 1 ? '' : 's');
+    clr.addEventListener('click', function () {
+      storage.del(DAV_DISMISS_KEY);
+      remoteListMsg('Checking server\u2026');
+      discoverRemote().catch(function (e) { remoteListMsg('\u26a0 ' + e.message); });
+    });
+    el.appendChild(clr);
+  }
 }
 async function loadRemoteGame(g) {
   var cfg = davSettings();
   if (!cfg) return;
   try {
-    var res = await fetch(davUrl(cfg, g.id + (g.gz ? '.json.gz' : '.json')), { headers: { Authorization: davAuth(cfg) } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    var bytes = new Uint8Array(await res.arrayBuffer());
-    var st = normalizeState(JSON.parse(await ungzipAny(bytes, g.gz)));
+    var r = await fetchRemoteGame(cfg, g.id, g.gz);
+    var st = r.st;
     st.id = g.id;
     lastSyncedCopy[g.id] = JSON.stringify(st);
-    remoteEtags[g.id] = { etag: res.headers.get('ETag'), gz: g.gz };
+    remoteEtags[g.id] = { etag: r.etag, gz: g.gz };
     var all = loadAll().filter(function (x) { return x.id !== g.id; });
     all.push(st);
     saveAll(all);
@@ -1046,8 +1108,7 @@ async function loadRemoteGame(g) {
   } catch (e) { syncError = 'Load failed: ' + e.message; renderStatus(); }
 }
 function dismissRemote(id) {
-  var d = {};
-  try { d = JSON.parse(storage.get(DAV_DISMISS_KEY)) || {}; } catch (e) {}
+  var d = readDismissed();
   d[id] = true;
   storage.set(DAV_DISMISS_KEY, JSON.stringify(d));
   remoteGames = remoteGames.filter(function (x) { return x.id !== id; });
@@ -1146,7 +1207,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-24 14:57 UTC';
+  el.textContent = 'Build 2026-12-24 15:03 UTC';
 });
 migrateStorage();
 renderSavedList();

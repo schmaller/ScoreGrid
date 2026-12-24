@@ -119,6 +119,15 @@ check('1 s honored', withCfg({ url: 'u', pollSec: 1 }, pollIntervalMs) === 1000)
 check('clamped to 300 s', withCfg({ url: 'u', pollSec: 9999 }, pollIntervalMs) === 300000);
 check('invalid -> default', withCfg({ url: 'u', pollSec: 0 }, pollIntervalMs) === 5000);
 
+console.log('describeGame (remote game info)');
+var dg = describeGame({ game: 'doppelkopf', players: ['Anna', 'Ben', 'Chris', 'Dave'], rounds: [mkRound([1, 1, 2, 2], 5), mkRound([1, 1, 2, 2], 3)], updatedAt: 1766587200000 });
+check('title = game label + player names', dg.title === 'Doppelkopf \u2014 Anna, Ben, Chris, Dave');
+check('meta contains round count', dg.meta.indexOf('2 rounds') >= 0);
+check('meta contains updated time', dg.meta.indexOf('updated') >= 0);
+check('single round singular', describeGame({ game: 'skat', players: ['A', 'B', 'C'], rounds: [mkRound([1, 0, 2], 3)] }).meta === '1 round');
+check('unknown game type -> null', describeGame({ game: 'chess', players: ['A'], rounds: [] }) === null);
+check('missing players -> null', describeGame({ game: 'skat', rounds: [] }) === null);
+
 console.log('round write locking');
 function setupGame(game, rounds) {
   state.game = game;
