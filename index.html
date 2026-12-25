@@ -955,24 +955,42 @@ async function pushCurrent() {
   if (pushQueued) { pushQueued = false; schedulePush(); }
 }
 
+/* Candidate file names for a game on the server, in request order. When we
+   have no recorded knowledge (fresh session: remoteEtags is in-memory only),
+   try the gzipped name first if this browser can gzip (our own pushes would
+   have used it), then the plain name. */
+function remoteFileCandidates(id, known) {
+  if (known && known.gz) return [id + '.json.gz'];
+  if (known && !known.gz) return [id + '.json'];
+  var c = [];
+  if (supportsGzip()) c.push(id + '.json.gz');
+  c.push(id + '.json');
+  return c;
+}
+
 /* --- pull + merge for the currently open game --- */
 async function pullAndMerge(cfg) {
   cfg = cfg || davSettings();
   if (!cfg || !state.id) return false;
   var known = remoteEtags[state.id];
-  var name = state.id + (known && known.gz ? '.json.gz' : '.json');
   var headers = { Authorization: davAuth(cfg) };
   if (known && known.etag) headers['If-None-Match'] = known.etag;
-  var res = await fetch(davUrl(cfg, name), { headers: headers });
+  var cands = remoteFileCandidates(state.id, known);
+  var res = null, name = null;
+  for (var i = 0; i < cands.length; i++) {
+    name = cands[i];
+    res = await fetch(davUrl(cfg, name), { headers: headers });
+    if (res.status !== 404) break;
+  }
   if (res.status === 304) { /* unchanged: conditional check succeeded -> count as synced */
     lastSyncOk = Date.now(); syncError = null; renderStatus();
     return false;
   }
-  if (res.status === 404) return false; /* not yet on server */
+  if (res.status === 404) return false; /* not on the server under any known name */
   if (!res.ok) throw new Error('HTTP ' + res.status);
   var etag = res.headers.get('ETag');
   var bytes = new Uint8Array(await res.arrayBuffer());
-  var gz = known ? known.gz : /\.json\.gz$/.test(name);
+  var gz = /\.json\.gz$/.test(name);
   var remote = JSON.parse(await ungzipAny(bytes, gz));
   var base = null;
   try { base = lastSyncedCopy[state.id] ? JSON.parse(lastSyncedCopy[state.id]) : null; } catch (e) { base = null; }
@@ -1218,7 +1236,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-24 15:03 UTC';
+  el.textContent = 'Build 2026-12-25 06:04 UTC';
 });
 migrateStorage();
 renderSavedList();

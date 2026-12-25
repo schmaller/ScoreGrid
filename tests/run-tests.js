@@ -128,6 +128,16 @@ check('single round singular', describeGame({ game: 'skat', players: ['A', 'B', 
 check('unknown game type -> null', describeGame({ game: 'chess', players: ['A'], rounds: [] }) === null);
 check('missing players -> null', describeGame({ game: 'skat', rounds: [] }) === null);
 
+console.log('remoteFileCandidates (fresh-session pull after 412)');
+check('known gz -> single gz candidate',
+      JSON.stringify(remoteFileCandidates('sb_x', { etag: 'e', gz: true })) === JSON.stringify(['sb_x.json.gz']));
+check('known plain -> single json candidate',
+      JSON.stringify(remoteFileCandidates('sb_x', { etag: 'e', gz: false })) === JSON.stringify(['sb_x.json']));
+var unkCands = remoteFileCandidates('sb_x', null);
+check('unknown -> both names, gz first iff gzip supported',
+      unkCands.length === 2 && unkCands[unkCands.length - 1] === 'sb_x.json' &&
+      (supportsGzip() ? unkCands[0] === 'sb_x.json.gz' : unkCands[0] === 'sb_x.json'));
+
 console.log('round write locking');
 function setupGame(game, rounds) {
   state.game = game;
