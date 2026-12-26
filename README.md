@@ -53,7 +53,7 @@ bzw. auf dem eigenen WebDAV-Server — es gibt kein Backend und kein Tracking.
   und Verlierer −Rundepunkte.
 
 **Minigolf**
-- Stiche pro Spieler direkt in die Zelle eintragen; pro Runde wird das beste
+- Schläge pro Spieler direkt in die Zelle eintragen; pro Runde wird das beste
   Ergebnis automatisch grün markiert, das schlechteste rot.
 - **Gewinner ist die niedrigste Summe** — in der Σ-Zeile unten grün hinterlegt, die
   höchste Summe rot. Bei Doppelkopf/Skat ist es umgekehrt (höchste Summe = grün).
