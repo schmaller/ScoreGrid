@@ -17,6 +17,12 @@ No build step, no dependencies, no backend: static files only.
    - `standalone/game-scoreboard3.html` — the self-contained single-file canvas
      version (icons are embedded as data URIs there; the PWA uses `icons/`)
    After edits, verify the two files carry identical feature state.
+4. **Push to `dev` and `main` only via pull requests.** Never push directly
+   to `dev` or `main` — even if credentials would bypass branch protection.
+   Workflow: commits go to `mistral-ai-dev`, then a PR `mistral-ai-dev`
+   → `dev` (merged by the repo owner); releases go as a PR `dev` → `main`.
+   PRs are merged with merge commits, not squash merges (squash merges
+   duplicate content under new SHAs and break later rebase merges).
 
 ## Project layout
 
