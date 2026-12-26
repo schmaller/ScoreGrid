@@ -58,33 +58,41 @@ function reset() {
 require('vm').runInThisContext(src);
 reset(); /* script Init already ran migrateStorage() on empty storage */
 
-console.log('storage migration v1 (legacy key) -> v2 (new key)');
+console.log('storage migration v1 (legacy key) -> v2 (new key) -> v3 (game name)');
 storage.set(LEGACY_KEY, JSON.stringify([
   { id: 'sb_1', game: 'skat', players: ['A', 'B', 'C'], rounds: [{ score: 5, states: [1, 0, 2] }], createdAt: 1, updatedAt: 2 }
 ]));
 migrateStorage();
 var env = JSON.parse(storage.get(SAVE_KEY));
-check('v1 data moved to versioned envelope under new key', env.v === 2 && Array.isArray(env.saves) && env.saves[0].rounds[0].score === 5);
+check('v1 data moved to versioned envelope under new key', Array.isArray(env.saves) && env.saves[0].rounds[0].score === 5);
 check('legacy key removed after migration', storage.get(LEGACY_KEY) === null);
-check('version key set to 2', storage.get(VER_KEY) === '2');
+check('version key set to 3', storage.get(VER_KEY) === '3');
+check('envelope upgraded to v3 during chain', env.v === 3);
+check('v3 migration: game name defaults to label', env.saves[0].name === 'Skat');
 check('loadAll reads envelope', loadAll().length === 1 && loadAll()[0].players.join(',') === 'A,B,C');
 migrateStorage();
 check('migration is idempotent', JSON.parse(storage.get(SAVE_KEY)).saves.length === 1);
 saveAll(loadAll());
-check('saveAll writes current envelope', JSON.parse(storage.get(SAVE_KEY)).v === 2);
+check('saveAll writes current envelope', JSON.parse(storage.get(SAVE_KEY)).v === 3);
 
 console.log('edge cases');
 reset();
 storage.set(SAVE_KEY, JSON.stringify({ v: 2, saves: [{ id: 'sb_2', game: 'skat', players: ['X'], rounds: [], createdAt: 1, updatedAt: 2 }] }));
 migrateStorage();
 check('existing v2 data preserved when legacy key absent', JSON.parse(storage.get(SAVE_KEY)).saves[0].id === 'sb_2');
+check('v2 -> v3: unnamed save gets label as name', JSON.parse(storage.get(SAVE_KEY)).saves[0].name === 'Skat');
+reset();
+storage.set(SAVE_KEY, JSON.stringify({ v: 2, saves: [{ id: 'sb_4', game: 'doppelkopf', name: 'Friday', players: ['A', 'B', 'C', 'D'], rounds: [], createdAt: 1, updatedAt: 2 }] }));
+migrateStorage();
+check('v2 -> v3: existing name kept', JSON.parse(storage.get(SAVE_KEY)).saves[0].name === 'Friday');
 reset();
 storage.set(SAVE_KEY, JSON.stringify([{ id: 'sb_3', game: 'skat', players: ['Y'], rounds: [], createdAt: 1, updatedAt: 2 }]));
 migrateStorage();
 check('unversioned array under new key also wrapped', JSON.parse(storage.get(SAVE_KEY)).saves[0].id === 'sb_3');
+check('unversioned array also gets names in v3', JSON.parse(storage.get(SAVE_KEY)).saves[0].name === 'Skat');
 reset();
 migrateStorage();
-check('fresh install jumps to current version, no data', storage.get(VER_KEY) === '2' && storage.get(SAVE_KEY) === null && storage.get(LEGACY_KEY) === null);
+check('fresh install jumps to current version, no data', storage.get(VER_KEY) === '3' && storage.get(SAVE_KEY) === null && storage.get(LEGACY_KEY) === null);
 
 console.log('mergeStates (three-way, round level)');
 function mkRound(states, score) { return { score: score === undefined ? null : score, states: states }; }
@@ -104,6 +112,15 @@ var mg4 = mergeStates(null, { id: 'x', game: 'skat', players: ['A', 'B', 'C'], r
 check('players immutable (taken from local)', JSON.stringify(mg4.players) === JSON.stringify(['A', 'B', 'C']));
 var mg5 = mergeStates(null, { id: 'x', game: 'skat', players: P, rounds: [mkRound([1, 1, 2, 2], 3)] }, { players: P, rounds: [] });
 check('local-only rounds kept when remote empty', mg5.rounds.length === 1);
+
+check('name: local rename kept when remote unchanged',
+      mergeStates({ name: '', players: P, rounds: [] }, { name: 'Friday', players: P, rounds: [] }, { name: '', players: P, rounds: [] }).name === 'Friday');
+check('name: remote rename wins when local unchanged',
+      mergeStates({ name: '', players: P, rounds: [] }, { name: '', players: P, rounds: [] }, { name: 'Away win', players: P, rounds: [] }).name === 'Away win');
+check('name: conflict -> remote wins (same rule as rounds)',
+      mergeStates({ name: 'old', players: P, rounds: [] }, { name: 'mine', players: P, rounds: [] }, { name: 'theirs', players: P, rounds: [] }).name === 'theirs');
+check('name: missing everywhere -> empty string',
+      mergeStates(null, { id: 'x', players: P, rounds: [] }, { players: P, rounds: [] }).name === '');
 
 console.log('pollIntervalMs');
 function withCfg(cfg, fn) {
@@ -127,6 +144,10 @@ check('meta contains updated time', dg.meta.indexOf('updated') >= 0);
 check('single round singular', describeGame({ game: 'skat', players: ['A', 'B', 'C'], rounds: [mkRound([1, 0, 2], 3)] }).meta === '1 round');
 check('unknown game type -> null', describeGame({ game: 'chess', players: ['A'], rounds: [] }) === null);
 check('missing players -> null', describeGame({ game: 'skat', rounds: [] }) === null);
+check('named game: name first, label in parentheses',
+      describeGame({ game: 'skat', name: 'Friday', players: ['A', 'B', 'C'], rounds: [] }).title === 'Friday (Skat) \u2014 A, B, C');
+check('unnamed remote state keeps plain label title',
+      describeGame({ game: 'skat', players: ['A', 'B', 'C'], rounds: [] }).title === 'Skat \u2014 A, B, C');
 
 console.log('remoteFileCandidates (fresh-session pull after 412)');
 check('known gz -> single gz candidate',

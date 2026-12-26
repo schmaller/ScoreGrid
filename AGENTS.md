@@ -28,24 +28,26 @@ No build step, no dependencies, no backend: static files only.
 - **Cache version tracking:** the counter follows *published* code — anything
   merged into `main` **or `dev`** (both branches are deployed to GitHub Pages,
   so a push to `dev` publishes as well). Published so far: `v1`–`v5` (via
-  `main`), `v6` (via `dev`, PR #15), `v7` (via `dev` and `main`, PR #16). A
-  working branch sets `CACHE` to the next value above the highest published
-  version and keeps it stable while the feature evolves (currently
-  `scoregrid-v8` on `mistral-ai-dev`). When the feature is merged to
-  `dev`/`main`, that value becomes the new published baseline and the next
-  feature continues from there. Intermediate versions that were never merged
-  must not push the counter forward.
+  `main`), `v6` (via `dev`, PR #15), `v7` (via `dev` and `main`, PR #16),
+  `v8` (via `dev`, PR #17). A working branch sets `CACHE` to the next value
+  above the highest published version and keeps it stable while the feature
+  evolves (currently `scoregrid-v9` on `mistral-ai-dev`). When the feature
+  is merged to `dev`/`main`, that value becomes the new published baseline
+  and the next feature continues from there. Intermediate versions that were
+  never merged must not push the counter forward.
 - `icons/` — generated PNG app icons (192/512, maskable-safe motif)
 - `standalone/game-scoreboard3.html` — original single-file canvas version
 
 ## Conventions
 
 - App name is **ScoreGrid** (never "ScoreBoard").
-- localStorage keys are versioned: `game-scoregrid-saves` (v2: envelope
-  `{ v: 2, saves: [...] }`) is the current save key; `game-scoreboard-saves`
-  (v1: bare saves array, used by apps up to the `dev` branch) is legacy and is
-  only read by the v1→v2 migration, which must never drop users' saved games.
-  Never rename keys without an incremental migration step.
+- localStorage keys are versioned: `game-scoregrid-saves` (current: v3,
+  envelope `{ v: 3, saves: [...] }` where every save has a mandatory `name`
+  defaulting to the game type label) is the current save key;
+  `game-scoreboard-saves` (v1: bare saves array, used by apps up to the `dev`
+  branch) is legacy and is only read by the v1→v2 migration, which must never
+  drop users' saved games. The v2→v3 migration adds the game name to existing
+  saves. Never rename keys without an incremental migration step.
 - Version marker key: `scoregrid-storage-version`.
 - Refresh the build timestamp (`Build <date> <time> UTC`) in **both** app files on
   every commit that changes app files — it is stamped manually at
