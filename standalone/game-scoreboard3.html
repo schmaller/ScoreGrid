@@ -260,10 +260,10 @@ var storage = (function () {
   };
 })();
 
-var STORE_KEY = 'game-scoregrid-saves';       /* v2: versioned envelope */
+var STORE_KEY = 'game-scoregrid-saves';       /* v2+: versioned envelope */
 var LEGACY_STORE_KEY = 'game-scoreboard-saves'; /* v1: bare saves array (pre-sync apps) */
 var STORE_VER_KEY = 'scoregrid-storage-version';
-var STORE_VERSION = 2;
+var STORE_VERSION = 3;
 
 /* Incremental migrations: MIGRATIONS[n] upgrades persistent storage from version n-1 to n.
    Run once per session via migrateStorage() before any read. */
@@ -286,6 +286,22 @@ var MIGRATIONS = {
     }
     storage.set(STORE_KEY, JSON.stringify({ v: 2, saves: list }));
     storage.del(LEGACY_STORE_KEY);
+  },
+  3: function () {
+    /* v2 -> v3: the game name is now mandatory; give every existing save a
+       name, defaulting to the game type label (unknown types keep their key). */
+    try {
+      var cur = JSON.parse(storage.get(STORE_KEY));
+      if (cur && cur.v && Array.isArray(cur.saves)) {
+        cur.saves.forEach(function (s) {
+          if (typeof s.name !== 'string' || !s.name) {
+            s.name = (GAMES[s.game] && GAMES[s.game].label) || s.game || 'Game';
+          }
+        });
+        cur.v = 3;
+        storage.set(STORE_KEY, JSON.stringify(cur));
+      }
+    } catch (e) {}
   }
 };
 
@@ -322,6 +338,7 @@ var GAMES = {
 var state = {
   game: null,          // 'doppelkopf' | 'skat' | 'minigolf'
   id: null,            // save id
+  name: '',            // user-chosen game name, mandatory (defaults to the game label)
   players: [],         // names
   rounds: []           // [{ score: number|null, states: [0|1|2,...] }]  0=neutral 1=winner 2=loser
 };
@@ -350,8 +367,10 @@ function renderSavedList() {
     item.innerHTML =
       '<div class="info"><div class="name"></div>' +
       '<div class="meta"></div></div>';
-    item.querySelector('.name').textContent = GAMES[s.game] ? GAMES[s.game].label : s.game;
+    var label = GAMES[s.game] ? GAMES[s.game].label : s.game;
+    item.querySelector('.name').textContent = s.name || label;
     item.querySelector('.meta').textContent =
+      (s.name && s.name !== label ? label + ' · ' : '') +
       s.players.join(', ') + ' · ' + (s.rounds ? s.rounds.length : 0) + ' rounds · ' +
       d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     var del = document.createElement('button');
@@ -381,6 +400,7 @@ document.querySelectorAll('#screen-menu .btn[data-game]').forEach(function (b) {
   b.addEventListener('click', function () {
     selectedGame = b.getAttribute('data-game');
     playerCount = GAMES[selectedGame].fixedPlayers || 4;
+    document.getElementById('game-name').value = GAMES[selectedGame].label;
     document.getElementById('setup-title').textContent = 'New: ' + GAMES[selectedGame].label;
     document.getElementById('count-card').style.display = GAMES[selectedGame].fixedPlayers ? 'none' : 'block';
     buildNameInputs();
@@ -422,6 +442,7 @@ document.getElementById('setup-start').addEventListener('click', function () {
   });
   state.game = selectedGame;
   state.id = 'sb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+  state.name = document.getElementById('game-name').value.trim() || GAMES[selectedGame].label;
   state.players = names;
   state.rounds = [];
   addRound();
@@ -505,6 +526,7 @@ function persist() {
   list.push({
     id: state.id,
     game: state.game,
+    name: state.name || (GAMES[state.game] ? GAMES[state.game].label : ''),
     players: state.players,
     rounds: state.rounds,
     createdAt: state.createdAt || (state.createdAt = Date.now()),
@@ -521,6 +543,7 @@ function continueGame(id) {
   if (!s) return;
   state.game = s.game;
   state.id = s.id;
+  state.name = s.name || (GAMES[s.game] ? GAMES[s.game].label : '');
   state.players = s.players;
   state.rounds = s.rounds || [];
   state.createdAt = s.createdAt;
@@ -529,9 +552,14 @@ function continueGame(id) {
   openBoard();
 }
 
+/* Title shown in the board header: the user-chosen name, else the game label. */
+function gameDisplayName() {
+  return state.name || (GAMES[state.game] ? GAMES[state.game].label : 'ScoreGrid');
+}
+
 function openBoard() {
   var g = GAMES[state.game];
-  document.getElementById('board-title').textContent = g.label;
+  document.getElementById('board-title').textContent = gameDisplayName();
   document.getElementById('legend-tap').style.display = g.hasRoundScore ? 'inline' : 'none';
   clearAllLockTimers(); /* drop timers from a previously open game */
   renderBoard();
@@ -544,6 +572,8 @@ function renderBoard() {
   var g = GAMES[state.game];
   var n = state.players.length;
   var tbl = document.getElementById('board-table');
+
+  document.getElementById('board-title').textContent = gameDisplayName();
 
   var html = '<thead><tr><th class="rnd">#</th>';
   state.players.forEach(function (p) { html += '<th>' + p + '</th>'; });
@@ -781,10 +811,24 @@ var focusAllowed = null; /* one-shot pass so an approved focus does not immediat
 var modal = document.getElementById('modal-backdrop');
 
 function askConfirm(text, okLabel, onOk) {
+  document.getElementById('modal-input').style.display = 'none';
   pendingConfirm = onOk;
   document.getElementById('modal-text').textContent = text;
   document.getElementById('modal-ok').textContent = okLabel;
   modal.classList.add('open');
+}
+
+/* Confirm dialog with a text input (e.g. renaming a game). onOk receives the
+   trimmed input value (may be ''). */
+function askPrompt(text, okLabel, value, onOk) {
+  var inp = document.getElementById('modal-input');
+  pendingConfirm = function () { onOk(inp.value.trim()); };
+  document.getElementById('modal-text').textContent = text;
+  document.getElementById('modal-ok').textContent = okLabel;
+  inp.style.display = 'block';
+  inp.value = value || '';
+  modal.classList.add('open');
+  setTimeout(function () { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
 }
 
 function confirmEditRound(ri, action) {
@@ -796,6 +840,7 @@ function confirmEditRound(ri, action) {
 }
 document.getElementById('modal-ok').addEventListener('click', function () {
   modal.classList.remove('open');
+  document.getElementById('modal-input').style.display = 'none';
   if (pendingConfirm) {
     var f = pendingConfirm;
     pendingConfirm = null;
@@ -804,13 +849,25 @@ document.getElementById('modal-ok').addEventListener('click', function () {
 });
 document.getElementById('modal-cancel').addEventListener('click', function () {
   modal.classList.remove('open');
+  document.getElementById('modal-input').style.display = 'none';
   pendingConfirm = null;
 });
 modal.addEventListener('click', function (e) {
-  if (e.target === modal) { modal.classList.remove('open'); pendingConfirm = null; }
+  if (e.target === modal) { modal.classList.remove('open'); document.getElementById('modal-input').style.display = 'none'; pendingConfirm = null; }
 });
 
 /* ================= Board bar ================= */
+/* Tap the header to rename the running game (empty = fall back to game label). */
+document.getElementById('board-title').addEventListener('click', function () {
+  if (!state.id || !GAMES[state.game]) return;
+  askPrompt('Game name (empty = ' + GAMES[state.game].label + ')', 'Save name', state.name || GAMES[state.game].label, function (v) {
+    v = v || GAMES[state.game].label;
+    if (v === state.name) return; /* unchanged */
+    state.name = v;
+    persist();
+    document.getElementById('board-title').textContent = gameDisplayName();
+  });
+});
 document.getElementById('btn-add-row').addEventListener('click', function () {
   addRound();
   persist();
@@ -863,8 +920,17 @@ function normalizeState(s) {
 /* Three-way merge at round level. Player names/count are immutable for an existing game
    (taken from the local state). If a round changed on both sides (or base unknown), remote wins;
    rounds that exist only locally or only remotely are kept. */
+/* Three-way merge of the optional game name; same rule as rounds:
+   remote wins if it changed away from base, otherwise local is kept. */
+function mergeName(base, local, remote) {
+  var l = (local && local.name) || '';
+  var r = (remote && remote.name) || '';
+  var b = (base && base.name) || '';
+  return (r !== b) ? r : l;
+}
+
 function mergeStates(base, local, remote) {
-  var out = { id: local.id, game: local.game || remote.game, players: local.players, rounds: [] };
+  var out = { id: local.id, game: local.game || remote.game, name: mergeName(base, local, remote), players: local.players, rounds: [] };
   var n = Math.max((local.rounds || []).length, (remote.rounds || []).length);
   for (var i = 0; i < n; i++) {
     var l = local.rounds && local.rounds[i], r = remote.rounds && remote.rounds[i], b = base && base.rounds && base.rounds[i];
@@ -983,6 +1049,7 @@ async function pullAndMerge(cfg) {
   if (state.createdAt) merged.createdAt = state.createdAt;
   state.players = merged.players;
   state.rounds = merged.rounds;
+  state.name = merged.name || (GAMES[state.game] ? GAMES[state.game].label : '');
   normalizeState(state);
   lastSyncedCopy[state.id] = JSON.stringify(state);
   remoteEtags[state.id] = { etag: etag, gz: gz };
@@ -1039,7 +1106,9 @@ function describeGame(st) {
     var d = new Date(st.updatedAt);
     if (!isNaN(d.getTime())) meta += ' \u00b7 updated ' + d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
-  return { title: GAMES[st.game].label + ' \u2014 ' + st.players.join(', '), meta: meta };
+  var label = GAMES[st.game].label;
+  var name = (typeof st.name === 'string' && st.name && st.name !== label) ? st.name + ' (' + label + ')' : label;
+  return { title: name + ' \u2014 ' + st.players.join(', '), meta: meta };
 }
 
 /* Pre-parse all discovered remote game files so the list can show game info
@@ -1219,7 +1288,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-26 05:06 UTC';
+  el.textContent = 'Build 2026-12-26 05:27 UTC';
 });
 migrateStorage();
 renderSavedList();
