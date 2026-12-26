@@ -129,7 +129,7 @@
   .applinks { text-align: center; margin-top: 14px; font-size: .75rem; }
   .applinks a { color: var(--accent); text-decoration: none; }
   .fields input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1rem; margin-bottom: 4px; }
-  .statusline { color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; }
+  .statusline { display: block; color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; text-align: center; }
   .iconbtn { background: none; border: none; color: var(--accent); font-size: 1rem; cursor: pointer; padding: 2px 8px; vertical-align: 1px; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
   #modal-backdrop {
@@ -215,7 +215,7 @@
   </div>
   <div class="card">
     <div class="subtitle">Server directory URL (WebDAV)</div>
-    <div class="fields"><input type="url" id="dav-url" placeholder="https://cloud.example.com/remote.php/dav/files/user/ScoreGrid/" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
+    <div class="fields"><input type="url" id="dav-url" placeholder="https://example.nextcloud.own/remote.php/webdav/" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
     <div class="subtitle">Username</div>
     <div class="fields"><input type="text" id="dav-user" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
     <div class="subtitle">Password (stored only on this device)</div>
@@ -889,7 +889,7 @@ function mergeStates(base, local, remote) {
   return out;
 }
 /* ================= Unified status line (local save + WebDAV sync) =================
-   One line at the bottom of the board: '<check> Saved <time> · <sync state>'.
+   two lines at the bottom of the board: '<check> Saved <time>' and '<check> synced'
    The sync state shows a check mark while the last successful sync round-trip
    is within the configured poll interval; afterwards it goes stale until the
    next success (or shows the last error). */
@@ -908,19 +908,14 @@ function renderStatus() {
   if (lastSaveTime) parts.push('✓ Saved ' + fmtClock(lastSaveTime));
   if (hasDav()) {
     var s;
-    if (syncBusy) s = 'Syncing…';
-    else if (syncError) s = '⚠ ' + syncError;
-    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ' + fmtClock(lastSyncOk);
-    else if (lastSyncOk) s = 'Last synced ' + fmtClock(lastSyncOk);
+    if (syncError) s = '⚠ ' + syncError;
+    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ';
+    else if (lastSyncOk) s = 'x Last synced ' + fmtClock(lastSyncOk);
     else s = 'Not synced yet';
     parts.push(s);
   }
-  el.textContent = parts.join(' · ');
+  el.innerHTML = parts.join('<br/>');
 }
-/* The stale/fresh boundary moves with time -> refresh the line periodically. */
-setInterval(function () {
-  if (document.getElementById('screen-board').classList.contains('active')) renderStatus();
-}, 1000);
 
 /* --- push (called debounced after every persist) --- */
 function schedulePush() {
