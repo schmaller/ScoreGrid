@@ -234,7 +234,6 @@
 <script>
 'use strict';
 
-
 /* ================= Storage (localStorage, with in-memory fallback) ================= */
 var storage = (function () {
   var mem = {};
@@ -878,7 +877,7 @@ function mergeStates(base, local, remote) {
   return out;
 }
 /* ================= Unified status line (local save + WebDAV sync) =================
-   One line at the bottom of the board: '<check> Saved <time> · <sync state>'.
+   two lines at the bottom of the board: '<check> Saved <time>' and '<check> synced'
    The sync state shows a check mark while the last successful sync round-trip
    is within the configured poll interval; afterwards it goes stale until the
    next success (or shows the last error). */
@@ -897,19 +896,14 @@ function renderStatus() {
   if (lastSaveTime) parts.push('✓ Saved ' + fmtClock(lastSaveTime));
   if (hasDav()) {
     var s;
-    if (syncBusy) s = 'Syncing…';
-    else if (syncError) s = '⚠ ' + syncError;
-    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ' + fmtClock(lastSyncOk);
-    else if (lastSyncOk) s = 'Last synced ' + fmtClock(lastSyncOk);
+    if (syncError) s = '⚠ ' + syncError;
+    else if (lastSyncOk && (Date.now() - lastSyncOk) <= pollIntervalMs()) s = '✓ Synced ';
+    else if (lastSyncOk) s = 'x Last synced ' + fmtClock(lastSyncOk);
     else s = 'Not synced yet';
     parts.push(s);
   }
-  el.textContent = parts.join(' · ');
+  el.innerHTML = parts.join('<br/>');
 }
-/* The stale/fresh boundary moves with time -> refresh the line periodically. */
-setInterval(function () {
-  if (document.getElementById('screen-board').classList.contains('active')) renderStatus();
-}, 1000);
 
 /* --- push (called debounced after every persist) --- */
 function schedulePush() {
@@ -1225,7 +1219,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-25 06:04 UTC';
+  el.textContent = 'Build 2026-12-26 05:06 UTC';
 });
 migrateStorage();
 renderSavedList();
