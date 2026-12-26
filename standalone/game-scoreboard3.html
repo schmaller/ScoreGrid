@@ -49,6 +49,8 @@
   .backbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .backbar .btn { width: auto; margin: 0; padding: 8px 14px; font-size: .9rem; }
   .backbar h1 { margin: 0; flex: 1; text-align: left; font-size: 1.2rem; }
+  #board-title { cursor: pointer; }
+  #modal input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1rem; margin: 0 0 16px; }
 
   .players-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .players-grid input {
@@ -106,6 +108,8 @@
   td.mg input::placeholder { color: var(--muted); }
   tr.total td { background: var(--panel); font-weight: 800; height: 52px; position: sticky; bottom: 0; }
   tr.total td.rnd { font-size: .75rem; }
+  tr.total td.win { background: var(--win-bg); color: #4ade80; }
+  tr.total td.lose { background: var(--lose-bg); color: #fca5a5; }
   .legend { display: flex; gap: 14px; margin: 10px 2px; font-size: .8rem; color: var(--muted); flex-wrap: wrap; }
   .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
   .dot.w { background: var(--win-bg); border: 1px solid var(--win); }
@@ -121,10 +125,9 @@
   .applinks { text-align: center; margin-top: 14px; font-size: .75rem; }
   .applinks a { color: var(--accent); text-decoration: none; }
   .fields input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1rem; margin-bottom: 4px; }
-  .statusline { color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; }
+  .statusline { display: block; color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; text-align: center; }
   .iconbtn { background: none; border: none; color: var(--accent); font-size: 1rem; cursor: pointer; padding: 2px 8px; vertical-align: 1px; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
-  .savedtime { color: var(--muted); font-size: .75rem; text-align: center; margin-top: 6px; }
   #modal-backdrop {
     display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50;
     align-items: center; justify-content: center; padding: 24px;
@@ -164,6 +167,10 @@
     <button class="btn" id="setup-back">‹ Back</button>
     <h1 id="setup-title">Players</h1>
   </div>
+  <div class="card">
+    <div class="subtitle">Game name (optional)</div>
+    <div class="fields"><input type="text" id="game-name" placeholder="e.g. Friday night" maxlength="40" autocapitalize="words" /></div>
+  </div>
   <div class="card" id="count-card">
     <div class="subtitle" style="text-align:center">Number of players</div>
     <div class="stepper">
@@ -183,7 +190,7 @@
 <div id="screen-board" class="screen">
   <div class="backbar">
     <button class="btn" id="board-menu">‹ Menu</button>
-    <h1 id="board-title">ScoreGrid</h1>
+    <h1 id="board-title" title="Tap to rename">ScoreGrid</h1>
   </div>
   <div class="tablewrap">
     <table id="board-table"></table>
@@ -194,8 +201,7 @@
     <span id="legend-tap">Tap a cell to cycle: neutral → winner → loser</span>
   </div>
   <div class="hint" id="board-hint"></div>
-  <div class="savedtime" id="save-info"></div>
-  <div class="statusline" id="sync-info"></div>
+  <div class="statusline" id="status-line"></div>
   <div class="footbar">
     <button class="btn" id="btn-add-row">+ Round</button>
   </div>
@@ -226,6 +232,7 @@
 <div id="modal-backdrop">
   <div id="modal">
     <p id="modal-text"></p>
+    <input type="text" id="modal-input" style="display:none" maxlength="40" autocapitalize="words" />
     <button class="btn primary" id="modal-ok">Edit round</button>
     <button class="btn" id="modal-cancel">Cancel</button>
   </div>
@@ -1316,7 +1323,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-26 05:33 UTC';
+  el.textContent = 'Build 2026-12-26 05:50 UTC';
 });
 migrateStorage();
 renderSavedList();
