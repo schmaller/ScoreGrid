@@ -129,7 +129,7 @@
   .applinks { text-align: center; margin-top: 14px; font-size: .75rem; }
   .applinks a { color: var(--accent); text-decoration: none; }
   .fields input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1rem; margin-bottom: 4px; }
-  .statusline { color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; text-align: center; }
+  .statusline { display: block; color: var(--muted); font-size: .8rem; margin: 6px 2px; min-height: 1em; text-align: center; }
   .iconbtn { background: none; border: none; color: var(--accent); font-size: 1rem; cursor: pointer; padding: 2px 8px; vertical-align: 1px; }
   .empty { color: var(--muted); text-align: center; padding: 20px; }
   #modal-backdrop {
@@ -914,7 +914,7 @@ function renderStatus() {
     else s = 'Not synced yet';
     parts.push(s);
   }
-  el.textContent = parts.join('<br/>');
+  el.innerHTML = parts.join('<br/>');
 }
 
 /* --- push (called debounced after every persist) --- */
