@@ -159,6 +159,15 @@ check('unknown -> both names, gz first iff gzip supported',
       unkCands.length === 2 && unkCands[unkCands.length - 1] === 'sb_x.json' &&
       (supportsGzip() ? unkCands[0] === 'sb_x.json.gz' : unkCands[0] === 'sb_x.json'));
 
+console.log('totalMarks (totals row winner/loser highlight)');
+function marksFor(game, t) { state.game = game; return totalMarks(t); }
+var tm = marksFor('skat', [10, 5, -3, -12]);
+check('skat: highest total wins', tm[0] === 'win' && tm[1] === '' && tm[2] === '' && tm[3] === 'lose');
+var tm2 = marksFor('minigolf', [4, 2, 7, 2]);
+check('minigolf: lowest total wins, ties share the mark', tm2[1] === 'win' && tm2[3] === 'win' && tm2[0] === '' && tm2[2] === 'lose');
+check('all tied -> no marks', marksFor('skat', [3, 3, 3]).join(',') === ',,');
+check('single player -> no marks', marksFor('skat', [5]).join(',') === '');
+
 console.log('round write locking');
 function setupGame(game, rounds) {
   state.game = game;
