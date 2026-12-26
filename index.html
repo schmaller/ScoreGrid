@@ -116,6 +116,8 @@
   td.mg input::placeholder { color: var(--muted); }
   tr.total td { background: var(--panel); font-weight: 800; height: 52px; position: sticky; bottom: 0; }
   tr.total td.rnd { font-size: .75rem; }
+  tr.total td.win { background: var(--win-bg); color: #4ade80; }
+  tr.total td.lose { background: var(--lose-bg); color: #fca5a5; }
   .legend { display: flex; gap: 14px; margin: 10px 2px; font-size: .8rem; color: var(--muted); flex-wrap: wrap; }
   .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
   .dot.w { background: var(--win-bg); border: 1px solid var(--win); }
@@ -540,6 +542,24 @@ function totals() {
   return t;
 }
 
+/* Highlight marks for the totals row: 'win' for the current leader(s), 'lose'
+   for the trailer(s); '' when tied or fewer than two players. Higher total
+   wins in Doppelkopf/Skat, lower total wins in Minigolf. */
+function totalMarks(t) {
+  var marks = t.map(function () { return ''; });
+  if (t.length < 2) return marks;
+  var best = t[0], worst = t[0];
+  t.forEach(function (v) { if (v > best) best = v; if (v < worst) worst = v; });
+  if (best === worst) return marks;
+  var winVal = state.game === 'minigolf' ? worst : best;
+  var loseVal = state.game === 'minigolf' ? best : worst;
+  t.forEach(function (v, i) {
+    if (v === winVal) marks[i] = 'win';
+    else if (v === loseVal) marks[i] = 'lose';
+  });
+  return marks;
+}
+
 function persist() {
   var list = loadAll().filter(function (s) { return s.id !== state.id; });
   list.push({
@@ -623,8 +643,11 @@ function renderBoard() {
   });
 
   var t = totals();
+  var marks = totalMarks(t);
   html += '<tr class="total"><td class="rnd">Σ</td>';
-  t.forEach(function (v) { html += '<td>' + v + '</td>'; });
+  t.forEach(function (v, i) {
+    html += '<td' + (marks[i] ? ' class="' + marks[i] + '"' : '') + '>' + v + '</td>';
+  });
   if (g.hasRoundScore) html += '<td></td>';
   html += '</tr></tbody>';
 
@@ -711,10 +734,17 @@ function renderScoresOnly() {
 
 function renderTotalsOnly() {
   var t = totals();
+  var marks = totalMarks(t);
   var row = document.querySelector('#board-table tr.total');
   if (!row) return;
   var tds = row.querySelectorAll('td:not(.rnd)');
-  tds.forEach(function (td, i) { if (i < t.length) td.textContent = t[i]; });
+  tds.forEach(function (td, i) {
+    if (i < t.length) {
+      td.textContent = t[i];
+      td.classList.toggle('win', marks[i] === 'win');
+      td.classList.toggle('lose', marks[i] === 'lose');
+    }
+  });
 }
 
 function autoMarkMinigolf(ri) {
@@ -1307,7 +1337,7 @@ function initSync() {
 
 /* ================= Init ================= */
 document.querySelectorAll('.buildstamp').forEach(function (el) {
-  el.textContent = 'Build 2026-12-26 05:27 UTC';
+  el.textContent = 'Build 2026-12-26 05:33 UTC';
 });
 migrateStorage();
 renderSavedList();
