@@ -19,10 +19,10 @@ Offline-capable PWA scoreboard for card and party games — Doppelkopf, Skat, an
 ScoreGrid wird als statische Website über GitHub Pages bereitgestellt — es gibt keinen
 App Store. Einfach die Adresse in einem Browser öffnen und als App installieren:
 
-| Deployment | Quelle | URL |
-|---|---|---|
-| **Stabil** | `main`-Branch | **https://schmaller.github.io/ScoreGrid/stable/** |
-| **Entwicklung** | `dev`-Branch | **https://schmaller.github.io/ScoreGrid/dev/** |
+| Deployment | Quelle |
+|---|---|
+| [**Stabil**](https://schmaller.github.io/ScoreGrid/stable/) | `main`-Branch |
+| [**Entwicklung**](https://schmaller.github.io/ScoreGrid/dev/) | `dev`-Branch |
 
 **Als App installieren (empfohlen):**
 - **Android (Chrome):** Adresse öffnen → Menü ⋮ → *Zum Startbildschirm hinzufügen*
@@ -115,10 +115,10 @@ keine Cookies, kein Tracking, keine Konten.
 ScoreGrid is served as a static website via GitHub Pages — no app store required.
 Open the address in a browser and install it as an app:
 
-| Deployment | Source | URL |
-|---|---|---|
-| **Stable** | `main` branch | **https://schmaller.github.io/ScoreGrid/stable/** |
-| **Development** | `dev` branch | **https://schmaller.github.io/ScoreGrid/dev/** |
+| Deployment | Source |
+|---|---|
+| [**Stable**](https://schmaller.github.io/ScoreGrid/stable/) | `main`-Branch |
+| [**Development**](https://schmaller.github.io/ScoreGrid/dev/) | `dev`-Branch |
 
 **Install as an app (recommended):**
 - **Android (Chrome):** open the URL → menu ⋮ → *Add to Home screen*
