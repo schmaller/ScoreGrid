@@ -36,6 +36,10 @@ jobs:
       - name: Checkout dev
         uses: actions/checkout@v5
         with: { ref: dev, path: dev }
+      - name: generate root index.html from readme
+        uses: davorg/readme-to-index@v1
+        with:
+          google_analytics: "G-XXXXXXXXXX"
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
