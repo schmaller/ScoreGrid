@@ -40,7 +40,7 @@ jobs:
         uses: davorg/readme-to-index@v1
         with:
           readme: stable/README.md
-          google_analytics: "G-571774471"
+          google_analytics: "G-4YQEFMSZX2"
       - name: copy docs to root
         run: |
           cp -R stable/docs docs/
