@@ -39,6 +39,7 @@ jobs:
       - name: generate root index.html from readme
         uses: davorg/readme-to-index@v1
         with:
+          readme: stable/README.md
           google_analytics: "G-XXXXXXXXXX"
       - name: Setup Pages
         uses: actions/configure-pages@v6
