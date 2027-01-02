@@ -7,7 +7,9 @@ No build step, no dependencies, no backend: static files only.
 
 1. **No GitHub configuration changes.** Never modify or add workflow files,
    Pages settings, branch protection, or any other repository configuration.
-   This includes anything under `.github/`.
+   This includes anything under `.github/` — **unless the repo owner
+   explicitly requests a specific change** (e.g. "add a workflow step that
+   copies X"): then make exactly that change and nothing beyond it.
 2. **Commit only after the user's explicit confirmation**, and **only to the
    branch `mistral-ai-dev`**. Never commit to `main`, `dev`, or other branches
    unless the user explicitly asks for that branch by name.
