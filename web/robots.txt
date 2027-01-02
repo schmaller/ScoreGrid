@@ -1,0 +1,9 @@
+# ScoreGrid — robots.txt for the stable GitHub Pages deployment
+# Scope note: a robots.txt only governs URLs inside its own directory tree,
+# i.e. https://schmaller.github.io/ScoreGrid/stable/web/ — the app itself at
+# /ScoreGrid/stable/ is crawlable by default (nothing disallows it anywhere).
+
+User-agent: *
+Allow: /
+
+Sitemap: https://schmaller.github.io/ScoreGrid/stable/web/sitemap.xml
