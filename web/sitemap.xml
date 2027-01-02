@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- ScoreGrid stable deployment (main branch) — the app's single entry page.
+       Intentionally no folder entries and none of the deployment directories
+       (e.g. the dev deployment) — this is the only public page. -->
+  <url>
+    <loc>https://schmaller.github.io/ScoreGrid/stable/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
