@@ -1,0 +1,6 @@
+# ScoreGrid — robots.txt (deployed at the site root via the Pages workflow)
+
+User-agent: *
+Allow: /
+
+Sitemap: https://schmaller.github.io/ScoreGrid/sitemap.xml
